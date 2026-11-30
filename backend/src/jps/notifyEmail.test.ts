@@ -14,7 +14,7 @@ import {
   type NotifyDocumentRow,
   DEFAULT_NOTIFY_BODY,
   buildPoTableHtml,
-  buildQualityNote,
+  buildQualityTableHtml,
   qualityFromPortRows,
   DEFAULT_NOTIFY_SUBJECT,
   fillPlaceholders,
@@ -86,26 +86,34 @@ describe('Submit to Jetty email: wording', () => {
 describe('Submit to Jetty email: Note with the Quality at Loading', () => {
   const none = { ffa: null, mi: null, dobi: null, red: null, ds: null, stone: null };
 
-  it('writes the figures of each loading port in Edit Shipment order, leaving out an empty or 0 one', () => {
-    expect(buildQualityNote(data.quality)).toBe('Quality at Loading Port LABANAN : FFA 3,5, M&I 0,25, DOBI 2,8');
-    const two = buildQualityNote([
+  it('is a table like the PO table: one row per loading port, one column per figure in Edit Shipment order, - for an empty or 0 one', () => {
+    const html = buildQualityTableHtml(data.quality);
+    for (const h of ['>Loading Port<', '>FFA<', '>M&amp;I<', '>DOBI<', '>Color<', '>D&amp;S<', '>Stone<']) expect(html, h).toContain(h);
+    const cells = (html.match(/<td [^>]*>[^<]*<\/td>/g) ?? []).map((c) => c.replace(/<[^>]+>/g, ''));
+    expect(cells).toEqual(['LABANAN', '3,5', '0,25', '2,8', '-', '-', '-']);
+    const two = buildQualityTableHtml([
       { port: 'LABANAN', values: { ...none, ffa: 3.5, red: 25 } },
       { port: 'SAMPIT', values: { ...none, stone: 0.01 } },
     ]);
-    expect(two).toBe('Quality at Loading Port LABANAN : FFA 3,5, Color 25\nQuality at Loading Port SAMPIT : Stone 0,01');
+    expect(two.match(/<tr>/g)).toHaveLength(3);
+    expect(two).toContain('>SAMPIT<');
+    expect(two).toContain('0,01');
   });
 
-  it('says the data is not in SAP for a port with no figure, and for a shipment with no loading port', () => {
-    expect(buildQualityNote([{ port: 'LABANAN', values: none }])).toBe('Quality at Loading Port LABANAN : belum tersedia di SAP');
-    expect(buildQualityNote([])).toBe('Quality at Loading : belum tersedia di SAP');
+  it('says the data is not in SAP across the row of a port with no figure, and for a shipment with no loading port', () => {
+    const noFigure = buildQualityTableHtml([{ port: 'LABANAN', values: none }]);
+    expect(noFigure).toContain('>LABANAN<');
+    expect(noFigure).toContain('colspan="6"');
+    expect(noFigure).toContain('belum tersedia di SAP');
+    expect(buildQualityTableHtml([])).toContain('belum tersedia di SAP');
   });
 
   it('is the last block of the built-in mail, before the closing line, and {quality_note} works in a setting', () => {
     const { html } = buildNotifyEmail(data, {});
-    expect(html).toContain('Note :<br>Quality at Loading Port LABANAN : FFA 3,5, M&amp;I 0,25, DOBI 2,8');
-    expect(html.indexOf('Quality at Loading Port')).toBeGreaterThan(html.indexOf('</table>'));
-    expect(html.indexOf('Quality at Loading Port')).toBeLessThan(html.indexOf('Demikian saya sampaikan'));
-    expect(buildNotifyEmail(data, { body: '{quality_note}' }).html).toContain('FFA 3,5');
+    expect(html).toContain('Note :<br><table');
+    expect(html.indexOf('>Loading Port<')).toBeGreaterThan(html.indexOf('>TOTAL<'));
+    expect(html.indexOf('>Loading Port<')).toBeLessThan(html.indexOf('Demikian saya sampaikan'));
+    expect(buildNotifyEmail(data, { body: '{quality_note}' }).html).toContain('3,5');
   });
 
   it('lists a loading port once, takes a missing figure from the next row of that port, and skips the discharge port', () => {
