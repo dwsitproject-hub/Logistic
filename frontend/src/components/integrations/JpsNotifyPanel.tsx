@@ -47,7 +47,7 @@ interface Draft {
   isNew: boolean
 }
 
-const PLACEHOLDERS = '{vessel} {commodity} {shipper} {loading_port} {discharge_port} {qty_kg} {eta} {incoterm} {sto_number} {revision} {revision_note} {po_table}'
+const PLACEHOLDERS = '{vessel} {commodity} {shipper} {loading_port} {discharge_port} {qty_kg} {eta} {incoterm} {sto_number} {revision} {revision_note} {po_table} {quality_note}'
 
 const DEFAULT_KEY = '__default__'
 
@@ -340,7 +340,7 @@ export function JpsNotifyButton() {
                     </label>
                     <textarea id="jps-notify-body" className={fieldClass} rows={14} spellCheck={false} value={draft.body} onChange={(e) => change({ body: e.target.value })} />
                     <p className="mt-0.5 text-[0.6875rem] text-gray-500">
-                      Placeholder: <span className="font-mono">{PLACEHOLDERS}</span>. {'{po_table}'} adalah tabel Shipper / Kontrak / PO / Qty beserta TOTAL; {'{revision_note}'} kosong untuk
+                      Placeholder: <span className="font-mono">{PLACEHOLDERS}</span>. {'{po_table}'} adalah tabel Shipper / Kontrak / PO / Qty / Keterangan beserta TOTAL; {'{quality_note}'} adalah Quality at Loading per loading port (FFA, M&amp;I, DOBI, Color, D&amp;S, Stone), diambil dari KLIP, lalu dari SAP; bila keduanya kosong tertulis &quot;belum tersedia di SAP&quot;; {'{revision_note}'} kosong untuk
                       pengiriman pertama dan terbaca &quot; (Revisi R2)&quot; saat Resubmit. Kosongkan subjek atau isi untuk memakai format bawaan.
                     </p>
                   </div>

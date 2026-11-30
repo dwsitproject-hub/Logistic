@@ -37,6 +37,9 @@ export const DEFAULT_NOTIFY_BODY = [
   '',
   '{po_table}',
   '',
+  'Note :',
+  '{quality_note}',
+  '',
   'Demikian saya sampaikan, terima kasih.',
 ].join('\n');
 
@@ -45,6 +48,24 @@ export interface NotifyPoRow {
   contract: string;
   po: string;
   qtyKg: number | null;
+}
+
+/** The six Quality at Loading figures of Edit Shipment (5. Quality Vessel Information), in the order of its fields; Color is the `quality_red` column. */
+export const QUALITY_NOTE_METRICS = [
+  { key: 'ffa', label: 'FFA' },
+  { key: 'mi', label: 'M&I' },
+  { key: 'dobi', label: 'DOBI' },
+  { key: 'red', label: 'Color' },
+  { key: 'ds', label: 'D&S' },
+  { key: 'stone', label: 'Stone' },
+] as const;
+
+export type NotifyQualityValues = Record<(typeof QUALITY_NOTE_METRICS)[number]['key'], number | null>;
+
+/** The Quality at Loading of ONE loading port; `port` is written like the LOADING PORT line ("LABANAN"). */
+export interface NotifyPortQuality {
+  port: string;
+  values: NotifyQualityValues;
 }
 
 export interface NotifyData {
@@ -61,9 +82,37 @@ export interface NotifyData {
   stoNumber: string;
   revision: number;
   rows: NotifyPoRow[];
+  /** One entry per loading port, with the Quality at Loading the team entered (or SAP sent) for it. */
+  quality: NotifyPortQuality[];
 }
 
 const DASH = '-';
+
+/** What the note says for a loading port (or a shipment with none) that has no figure, in KLIP or in SAP. */
+export const QUALITY_EMPTY_IN_SAP = 'belum tersedia di SAP';
+
+/** 3.5 -> "3,5", 0.25 -> "0,25"; at most two decimals, as the figures are stored. */
+export function formatNotifyQuality(value: number): string {
+  return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(value);
+}
+
+/**
+ * The "Note :" of the mail: Quality at Loading, one line per loading port ("Quality at Loading Port LABANAN : FFA 3,5, M&I 0,2, ..."). A figure that is empty or 0 is left out, the way Edit
+ * Shipment shows it. A port with no figure at all says so ("... : belum tersedia di SAP"), and so does a shipment with no loading port, so the reader sees the data is missing instead of
+ * a note that silently is not there.
+ */
+export function buildQualityNote(quality: NotifyPortQuality[]): string {
+  if (quality.length === 0) return `Quality at Loading : ${QUALITY_EMPTY_IN_SAP}`;
+  return quality
+    .map((q) => {
+      const parts = QUALITY_NOTE_METRICS.flatMap(({ key, label }) => {
+        const v = q.values[key];
+        return v != null && Number.isFinite(Number(v)) && Number(v) !== 0 ? [`${label} ${formatNotifyQuality(Number(v))}`] : [];
+      });
+      return `Quality at Loading Port ${q.port || DASH} : ${parts.length > 0 ? parts.join(', ') : QUALITY_EMPTY_IN_SAP}`;
+    })
+    .join('\n');
+}
 
 /** 2645542 -> "2.645.542", the way the shipping team writes a quantity in kilograms. */
 export function formatNotifyQty(kg: number | null | undefined): string {
@@ -111,6 +160,7 @@ export function notifyPlaceholders(data: NotifyData): Record<string, string> {
     sto_number: data.stoNumber || DASH,
     revision: String(data.revision),
     revision_note: data.revision > 1 ? ` (Revisi R${data.revision})` : '',
+    quality_note: buildQualityNote(data.quality ?? []),
   };
 }
 
@@ -122,20 +172,20 @@ export function fillPlaceholders(template: string, values: Record<string, string
   });
 }
 
-/** The Shipper / Kontrak / PO / Qty table with its total, in the layout of the hand-written mail. */
+/** The Shipper / Kontrak / PO / Qty / Keterangan table with its total, in the layout of the hand-written mail (Keterangan is left blank there too). */
 export function buildPoTableHtml(rows: NotifyPoRow[]): string {
   const cell = 'border:1px solid #999;padding:4px 10px;';
-  const head = ['Shipper', 'Kontrak', 'PO', 'Qty (kg)']
+  const head = ['Shipper', 'Kontrak', 'PO', 'Qty (kg)', 'Keterangan']
     .map((h) => `<th style="${cell}background:#f2f2f2;text-align:left;">${h}</th>`)
     .join('');
   const body = rows
     .map(
       (r) =>
-        `<tr><td style="${cell}">${escapeHtml(r.shipper || DASH)}</td><td style="${cell}">${escapeHtml(r.contract || DASH)}</td><td style="${cell}">${escapeHtml(r.po || DASH)}</td><td style="${cell}text-align:right;">${escapeHtml(formatNotifyQty(r.qtyKg))}</td></tr>`,
+        `<tr><td style="${cell}">${escapeHtml(r.shipper || DASH)}</td><td style="${cell}">${escapeHtml(r.contract || DASH)}</td><td style="${cell}">${escapeHtml(r.po || DASH)}</td><td style="${cell}text-align:right;">${escapeHtml(formatNotifyQty(r.qtyKg))}</td><td style="${cell}"></td></tr>`,
     )
     .join('');
   const total = rows.reduce((sum, r) => sum + (r.qtyKg ?? 0), 0);
-  const foot = `<tr><td colspan="3" style="${cell}font-weight:bold;">TOTAL</td><td style="${cell}font-weight:bold;text-align:right;">${escapeHtml(formatNotifyQty(total))}</td></tr>`;
+  const foot = `<tr><td colspan="3" style="${cell}font-weight:bold;">TOTAL</td><td style="${cell}font-weight:bold;text-align:right;">${escapeHtml(formatNotifyQty(total))}</td><td style="${cell}"></td></tr>`;
   return `<table style="border-collapse:collapse;font-size:13px;"><thead><tr>${head}</tr></thead><tbody>${body}${foot}</tbody></table>`;
 }
 
@@ -181,6 +231,47 @@ export function notifyRowsFromCargo(
   return rows;
 }
 
+/** A vessel_loading_ports row as the mail reads it. The quality columns come back as DECIMAL, which the driver delivers as a string. */
+export interface QualityPortRow {
+  port_name: string | null;
+  is_discharge: boolean;
+  q_ffa?: unknown;
+  q_mi?: unknown;
+  q_dobi?: unknown;
+  q_red?: unknown;
+  q_ds?: unknown;
+  q_stone?: unknown;
+}
+
+function qualityNumber(raw: unknown): number | null {
+  if (raw == null || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * The Quality at Loading of each LOADING port, in port order. The rows of one voyage can repeat a port (one row per shipment of the operation), so a port is listed once, and a figure
+ * missing on the first row is taken from the next row of the same port. The discharge port is not a loading port: Quality at Discharge is not part of this note.
+ */
+export function qualityFromPortRows(rows: QualityPortRow[]): NotifyPortQuality[] {
+  const byPort = new Map<string, NotifyPortQuality>();
+  for (const r of rows) {
+    if (r.is_discharge) continue;
+    const port = stripPortPrefix(r.port_name);
+    if (!port) continue;
+    const key = port.toLowerCase();
+    const entry = byPort.get(key) ?? { port, values: { ffa: null, mi: null, dobi: null, red: null, ds: null, stone: null } };
+    entry.values.ffa ??= qualityNumber(r.q_ffa);
+    entry.values.mi ??= qualityNumber(r.q_mi);
+    entry.values.dobi ??= qualityNumber(r.q_dobi);
+    entry.values.red ??= qualityNumber(r.q_red);
+    entry.values.ds ??= qualityNumber(r.q_ds);
+    entry.values.stone ??= qualityNumber(r.q_stone);
+    byPort.set(key, entry);
+  }
+  return Array.from(byPort.values());
+}
+
 /** What the email says, read from the STO that was just submitted and the contracts and ports behind it. */
 export async function loadNotifyData(sto: EligibleSto, revision: number): Promise<NotifyData> {
   const contractIds = distinct(sto.cargo.map((c) => c.contract_no));
@@ -193,21 +284,30 @@ export async function loadNotifyData(sto: EligibleSto, revision: number): Promis
   }
 
   let loadingPorts: string[] = [];
+  let quality: NotifyPortQuality[] = [];
   let dischargePort = '';
   let masterPort = '';
   if (sto.shipment_ids.length > 0) {
+    // The Quality at Loading of Edit Shipment (5. Quality Vessel Information): the KLIP figure, else the one SAP sent (sap_quality_*). A figure of 0 counts as empty, as it does there.
     const ports = await query(
       `SELECT v.port_name, COALESCE(v.is_discharge_port, FALSE) AS is_discharge, v.port_sequence,
-              mp.port AS master_port
+              mp.port AS master_port,
+              COALESCE(NULLIF(v.quality_ffa, 0), NULLIF(v.sap_quality_ffa, 0)) AS q_ffa,
+              COALESCE(NULLIF(v.quality_mi, 0), NULLIF(v.sap_quality_mi, 0)) AS q_mi,
+              COALESCE(NULLIF(v.quality_dobi, 0), NULLIF(v.sap_quality_dobi, 0)) AS q_dobi,
+              COALESCE(NULLIF(v.quality_red, 0), NULLIF(v.sap_quality_red, 0)) AS q_red,
+              COALESCE(NULLIF(v.quality_ds, 0), NULLIF(v.sap_quality_ds, 0)) AS q_ds,
+              COALESCE(NULLIF(v.quality_stone, 0), NULLIF(v.sap_quality_stone, 0)) AS q_stone
          FROM vessel_loading_ports v
          LEFT JOIN master_loading_ports mp ON mp.id = v.master_port_id
         WHERE v.shipment_id::text = ANY($1::text[]) AND COALESCE(v.is_cancelled, FALSE) IS NOT TRUE
         ORDER BY v.port_sequence NULLS LAST`,
       [sto.shipment_ids],
     );
-    const rows = ports.rows as Array<{ port_name: string | null; is_discharge: boolean; master_port: string | null }>;
+    const rows = ports.rows as Array<QualityPortRow & { master_port: string | null }>;
     // A Master Port reads "PORT LABANAN"; the mail writes "LABANAN", as it does for the discharge port.
     loadingPorts = distinct(rows.filter((r) => !r.is_discharge).map((r) => stripPortPrefix(r.port_name)));
+    quality = qualityFromPortRows(rows);
     const discharge = rows.find((r) => r.is_discharge);
     // The Master Port reads "PORT BONTANG"; the mail writes "BONTANG". A plant name (EUP EDIBLE OIL BONTANG) is only the fallback.
     masterPort = String(discharge?.master_port || '').trim().replace(/\s+/g, ' ').toUpperCase();
@@ -228,6 +328,7 @@ export async function loadNotifyData(sto: EligibleSto, revision: number): Promis
     loadingPort: loadingPorts.join(', '),
     dischargePort,
     masterPort,
+    quality,
     qtyKg,
     eta: formatNotifyDate(sto.eta_discharge_arrival),
     incoterm: String(sto.incoterm ?? '').trim(),
@@ -536,6 +637,7 @@ export function buildSampleNotifyData(masterPort = 'PORT BONTANG'): NotifyData {
     stoNumber: '1006000000',
     revision: 1,
     rows: [{ shipper: 'PT. CONTOH SUMBER LESTARI', contract: '000/CONTOH/CPO_EUP/I/2026', po: '1001000000', qtyKg: 2645542 }],
+    quality: [{ port: 'LABANAN', values: { ffa: 3.52, mi: 0.2, dobi: 2.8, red: 25, ds: null, stone: null } }],
   };
 }
 
