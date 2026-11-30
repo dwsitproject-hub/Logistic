@@ -14,6 +14,8 @@ import {
   type NotifyDocumentRow,
   DEFAULT_NOTIFY_BODY,
   buildPoTableHtml,
+  buildQualityNote,
+  qualityFromPortRows,
   DEFAULT_NOTIFY_SUBJECT,
   fillPlaceholders,
   formatNotifyDate,
@@ -39,6 +41,7 @@ const data: NotifyData = {
   stoNumber: '1006021140',
   revision: 1,
   rows: [{ shipper: 'PT. BERAU KARETINDO LESTARI', contract: '027/BKL/CPO_EUP/X/2026', po: '1001033468', qtyKg: 2645542 }],
+  quality: [{ port: 'LABANAN', values: { ffa: 3.5, mi: 0.25, dobi: 2.8, red: null, ds: 0, stone: null } }],
 };
 
 describe('Submit to Jetty email: wording', () => {
@@ -80,7 +83,48 @@ describe('Submit to Jetty email: wording', () => {
   });
 });
 
+describe('Submit to Jetty email: Note with the Quality at Loading', () => {
+  const none = { ffa: null, mi: null, dobi: null, red: null, ds: null, stone: null };
+
+  it('writes the figures of each loading port in Edit Shipment order, leaving out an empty or 0 one', () => {
+    expect(buildQualityNote(data.quality)).toBe('Quality at Loading Port LABANAN : FFA 3,5, M&I 0,25, DOBI 2,8');
+    const two = buildQualityNote([
+      { port: 'LABANAN', values: { ...none, ffa: 3.5, red: 25 } },
+      { port: 'SAMPIT', values: { ...none, stone: 0.01 } },
+    ]);
+    expect(two).toBe('Quality at Loading Port LABANAN : FFA 3,5, Color 25\nQuality at Loading Port SAMPIT : Stone 0,01');
+  });
+
+  it('says the data is not in SAP for a port with no figure, and for a shipment with no loading port', () => {
+    expect(buildQualityNote([{ port: 'LABANAN', values: none }])).toBe('Quality at Loading Port LABANAN : belum tersedia di SAP');
+    expect(buildQualityNote([])).toBe('Quality at Loading : belum tersedia di SAP');
+  });
+
+  it('is the last block of the built-in mail, before the closing line, and {quality_note} works in a setting', () => {
+    const { html } = buildNotifyEmail(data, {});
+    expect(html).toContain('Note :<br>Quality at Loading Port LABANAN : FFA 3,5, M&amp;I 0,25, DOBI 2,8');
+    expect(html.indexOf('Quality at Loading Port')).toBeGreaterThan(html.indexOf('</table>'));
+    expect(html.indexOf('Quality at Loading Port')).toBeLessThan(html.indexOf('Demikian saya sampaikan'));
+    expect(buildNotifyEmail(data, { body: '{quality_note}' }).html).toContain('FFA 3,5');
+  });
+
+  it('lists a loading port once, takes a missing figure from the next row of that port, and skips the discharge port', () => {
+    const rows = [
+      { port_name: 'PORT LABANAN', is_discharge: false, q_ffa: '3.50', q_mi: null },
+      { port_name: 'PORT LABANAN', is_discharge: false, q_ffa: '9.99', q_mi: '0.20' },
+      { port_name: 'PORT BONTANG', is_discharge: true, q_ffa: '1.00' },
+    ];
+    expect(qualityFromPortRows(rows)).toEqual([{ port: 'LABANAN', values: { ffa: 3.5, mi: 0.2, dobi: null, red: null, ds: null, stone: null } }]);
+  });
+});
+
 describe('Submit to Jetty email: PO table and figures', () => {
+  it('has the Keterangan column of the hand-written mail, blank', () => {
+    const html = buildPoTableHtml([{ shipper: 'A', contract: 'C1', po: 'P1', qtyKg: 1000 }]);
+    expect(html).toContain('>Keterangan<');
+    expect(html.match(/<td style="[^"]*"><\/td>/g)).toHaveLength(2);
+  });
+
   it('lists each PO and a TOTAL that adds them', () => {
     const html = buildPoTableHtml([
       { shipper: 'A', contract: 'C1', po: 'P1', qtyKg: 1000 },
@@ -172,10 +216,15 @@ describe('Submit to Jetty email: settings and rules', () => {
     expect(chosen?.enabled).toBe(false);
   });
 
-  it('seeds the default rule with the built-in subject and body (migration 271)', () => {
-    const sql = fs.readFileSync(path.join(__dirname, '..', 'database', 'migrations', '271_jps_notify_rules.sql'), 'utf8').replace(/\r\n/g, '\n');
-    expect(sql).toContain(DEFAULT_NOTIFY_SUBJECT);
-    expect(sql).toContain(DEFAULT_NOTIFY_BODY);
+  it('seeds the default rule with the built-in subject (migration 271) and brings its body to the built-in one (migration 275)', () => {
+    const read = (file: string) => fs.readFileSync(path.join(__dirname, '..', 'database', 'migrations', file), 'utf8').replace(/\r\n/g, '\n');
+    expect(read('271_jps_notify_rules.sql')).toContain(DEFAULT_NOTIFY_SUBJECT);
+    const m275 = read('275_jps_notify_quality_note.sql');
+    expect(m275).toContain(`$new$${DEFAULT_NOTIFY_BODY}$new$`);
+    // 275 only replaces a body that is still the one 271 seeded: the built-in body without its "Note :" block.
+    const oldBody = DEFAULT_NOTIFY_BODY.replace('Note :\n{quality_note}\n\n', '');
+    expect(m275).toContain(`$old$${oldBody}$old$`);
+    expect(read('271_jps_notify_rules.sql')).toContain(oldBody);
   });
 
   it('builds a test mail from a rule draft with example values, marked as a test', () => {
