@@ -96,22 +96,33 @@ export function formatNotifyQuality(value: number): string {
   return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(value);
 }
 
+/** A figure as the table shows it; empty or 0 is "-", the way Edit Shipment treats 0 as empty. */
+function qualityCell(value: number | null | undefined): string {
+  return value != null && Number.isFinite(Number(value)) && Number(value) !== 0 ? formatNotifyQuality(Number(value)) : DASH;
+}
+
 /**
- * The "Note :" of the mail: Quality at Loading, one line per loading port ("Quality at Loading Port LABANAN : FFA 3,5, M&I 0,2, ..."). A figure that is empty or 0 is left out, the way Edit
- * Shipment shows it. A port with no figure at all says so ("... : belum tersedia di SAP"), and so does a shipment with no loading port, so the reader sees the data is missing instead of
- * a note that silently is not there.
+ * The Quality at Loading table under "Note :", in the style of the PO table: one row per loading port, one column per figure (FFA, M&I, DOBI, Color, D&S, Stone), "-" for a figure
+ * nobody has. A port with no figure at all (in KLIP or SAP), and a shipment with no loading port, says "belum tersedia di SAP" across the row, so the reader sees the data is missing
+ * instead of a note that silently is not there. `{quality_note}` in the body is this table.
  */
-export function buildQualityNote(quality: NotifyPortQuality[]): string {
-  if (quality.length === 0) return `Quality at Loading : ${QUALITY_EMPTY_IN_SAP}`;
-  return quality
-    .map((q) => {
-      const parts = QUALITY_NOTE_METRICS.flatMap(({ key, label }) => {
-        const v = q.values[key];
-        return v != null && Number.isFinite(Number(v)) && Number(v) !== 0 ? [`${label} ${formatNotifyQuality(Number(v))}`] : [];
-      });
-      return `Quality at Loading Port ${q.port || DASH} : ${parts.length > 0 ? parts.join(', ') : QUALITY_EMPTY_IN_SAP}`;
-    })
-    .join('\n');
+export function buildQualityTableHtml(quality: NotifyPortQuality[]): string {
+  const cell = 'border:1px solid #999;padding:4px 10px;';
+  const head = ['Loading Port', ...QUALITY_NOTE_METRICS.map((m) => m.label)]
+    .map((h, i) => `<th style="${cell}background:#f2f2f2;text-align:${i === 0 ? 'left' : 'right'};">${escapeHtml(h)}</th>`)
+    .join('');
+  const empty = (label: string) => `<tr><td style="${cell}">${escapeHtml(label)}</td><td colspan="${QUALITY_NOTE_METRICS.length}" style="${cell}">${QUALITY_EMPTY_IN_SAP}</td></tr>`;
+  const body =
+    quality.length === 0
+      ? empty(DASH)
+      : quality
+          .map((q) => {
+            const cells = QUALITY_NOTE_METRICS.map(({ key }) => qualityCell(q.values[key]));
+            if (cells.every((c) => c === DASH)) return empty(q.port || DASH);
+            return `<tr><td style="${cell}">${escapeHtml(q.port || DASH)}</td>${cells.map((c) => `<td style="${cell}text-align:right;">${c}</td>`).join('')}</tr>`;
+          })
+          .join('');
+  return `<table style="border-collapse:collapse;font-size:13px;"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
 /** 2645542 -> "2.645.542", the way the shipping team writes a quantity in kilograms. */
@@ -160,7 +171,6 @@ export function notifyPlaceholders(data: NotifyData): Record<string, string> {
     sto_number: data.stoNumber || DASH,
     revision: String(data.revision),
     revision_note: data.revision > 1 ? ` (Revisi R${data.revision})` : '',
-    quality_note: buildQualityNote(data.quality ?? []),
   };
 }
 
@@ -197,9 +207,10 @@ export function buildNotifyEmail(data: NotifyData, templates: { subject?: string
 
   const subject = fillPlaceholders(subjectTemplate, values).replace(/\s+/g, ' ').trim();
   const poTable = buildPoTableHtml(data.rows);
+  const qualityTable = buildQualityTableHtml(data.quality ?? []);
   const html = bodyTemplate
-    .split(/(\{po_table\})/)
-    .map((part) => (part === '{po_table}' ? poTable : escapeHtml(fillPlaceholders(part, values)).replace(/\n/g, '<br>')))
+    .split(/(\{po_table\}|\{quality_note\})/)
+    .map((part) => (part === '{po_table}' ? poTable : part === '{quality_note}' ? qualityTable : escapeHtml(fillPlaceholders(part, values)).replace(/\n/g, '<br>')))
     .join('');
   return { subject, html: `<div style="font-family:Calibri,Arial,sans-serif;font-size:14px;">${html}</div>` };
 }
