@@ -1,6 +1,29 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { query } from '../database/connection';
-import { checkJpsReadiness, classifyPayloadProblem, resolveStoKeyForShipment, samePayloadIgnoringReference } from './readiness';
+import { checkJpsReadiness, classifyPayloadProblem, dischargePortValue, resolveStoKeyForShipment, samePayloadIgnoringReference } from './readiness';
+
+describe('dischargePortValue: the check names the Master Port, not the SAP text', () => {
+  const names = new Map([['p1', 'PORT BONTANG']]);
+
+  it('shows the Master Port name when the shipment has one', () => {
+    expect(dischargePortValue([{ discharge_port_id: 'p1', port_of_discharge: 'EUP PALM & LAURIC BONTANG' }], names)).toBe('PORT BONTANG');
+  });
+
+  it('falls back to the SAP text when there is no Master Port, and to (empty) when there is no text', () => {
+    expect(dischargePortValue([{ discharge_port_id: null, port_of_discharge: 'PORT WAJOK' }], names)).toBe('PORT WAJOK');
+    expect(dischargePortValue([{ discharge_port_id: null, port_of_discharge: null }], names)).toBe('(empty)');
+    expect(dischargePortValue([{ discharge_port_id: 'gone', port_of_discharge: 'X PLANT' }], names)).toBe('X PLANT');
+  });
+
+  it('lists each name once across the STO\'s shipment rows', () => {
+    const rows = [
+      { discharge_port_id: 'p1', port_of_discharge: 'PLANT EUP BONTANG' },
+      { discharge_port_id: 'p1', port_of_discharge: 'EUP PALM & LAURIC BONTANG' },
+      { discharge_port_id: null, port_of_discharge: 'PORT WAJOK' },
+    ];
+    expect(dischargePortValue(rows, names)).toBe('PORT BONTANG, PORT WAJOK');
+  });
+});
 
 describe('classifyPayloadProblem: which page fixes what the payload builder holds back', () => {
   it('points at the master page that owns the missing code', () => {
