@@ -17,6 +17,7 @@ Pilot terisolasi sesuai Guideline v4 (bagian "Zone B pilot recipe"). Hasilnya: b
 - Server Zone B **kosong**: tidak ada kontainer, nginx host, atau cron klon dari Zone A. `preflight.sh` memperingatkan bila ada.
 - Port dan subnet /24 untuk KLIP **terdaftar di register infra**. Subnet harus di luar `172.16.0.0/12` dan rentang kantor.
 - Satu database kosong `klip_pilot` di RDS **staging** (bukan produksi), dengan pengguna yang boleh menulis ke sana.
+- Opsional: satu folder NAS **khusus pilot** (mis. `APPs/dev/klip-pilot`) yang dimount Infra di host backend dan diisi di `PILOT_UPLOADS_SOURCE`. Folder produksi (`/mnt/synology-apps/dev/klip`) tidak boleh terlihat dari host Zone B; `preflight.sh be` gagal bila terlihat. Kosong = volume Docker.
 - Zone B bisa menjangkau Internet (SNAT sudah dibuat infra 30 Nov) untuk menarik image.
 - Satu salinan repo **terpisah** dari checkout produksi: `git clone <repo> /opt/klip-pilot-src`.
 

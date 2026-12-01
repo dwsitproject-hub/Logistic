@@ -28,7 +28,9 @@ x-backend: &backend
     SHUTDOWN_FORCE_MS: "20000"
   volumes:
     # The pilot's own file store, shared by both backends (the production Synology share is NEVER mounted here). The upload marker check stays off.
-    - klip_pilot_uploads:/app/uploads
+    # Default: a Docker volume. PILOT_UPLOADS_SOURCE=/some/host/path binds a folder instead (a DEDICATED pilot folder of the NAS, to test the same mount path as production);
+    # preflight.sh refuses a path that is not a pilot folder or from which the production folder is visible.
+    - ${PILOT_UPLOADS_SOURCE:-klip_pilot_uploads}:/app/uploads
   networks:
     - klip-pilot
   restart: unless-stopped
@@ -45,13 +47,15 @@ services:
     <<: *backend
     container_name: klip-pilot-be-1
     ports:
-      - "127.0.0.1:${PILOT_BE1_PORT:-15051}:5001"
+      # PILOT_BE_BIND: 127.0.0.1 when everything runs on ONE host (the default); the backend host's private address (172.31.96.51) when the nginx runs on the FRONTEND host, which
+      # reaches the backends through these published ports (open them to that host only, in the security group).
+      - "${PILOT_BE_BIND:-127.0.0.1}:${PILOT_BE1_PORT:-15051}:5001"
 
   backend-2:
     <<: *backend
     container_name: klip-pilot-be-2
     ports:
-      - "127.0.0.1:${PILOT_BE2_PORT:-15052}:5001"
+      - "${PILOT_BE_BIND:-127.0.0.1}:${PILOT_BE2_PORT:-15052}:5001"
 
   # Every mail the pilot sends lands here and nowhere else. Web UI on this host only: ssh -L 8025:127.0.0.1:8025 <host>
   mailpit:
@@ -91,8 +95,9 @@ services:
     depends_on:
       - frontend
     environment:
-      BACKEND_A: backend-1:5001
-      BACKEND_B: backend-2:5001
+      # One host: the containers by name (default). Two hosts (guideline v4: FE on 172.31.96.50, BE on 172.31.96.51): set PILOT_BACKEND_A=172.31.96.51:15051 and PILOT_BACKEND_B=172.31.96.51:15052.
+      BACKEND_A: ${PILOT_BACKEND_A:-backend-1:5001}
+      BACKEND_B: ${PILOT_BACKEND_B:-backend-2:5001}
       FRONTEND_UPSTREAM: frontend:3001
       KLIP_SERVER_NAME: ${KLIP_PILOT_HOSTNAME:-_}
       TRUSTED_PROXY_CIDR_A: ${TRUSTED_PROXY_CIDR_A:-172.28.80.0/20}
