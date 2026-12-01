@@ -38,7 +38,7 @@ export async function submitShipmentToJps(shipmentId: string, requestedBy: strin
 
   // JPS accepted a NEW instruction (Pending): tell the people the Integrations > JPS settings name. Not awaited, so the button answers at once; it never throws.
   // A duplicate JPS already held ('recovered') and a refusal send nothing.
-  if (outcome.kind === 'submitted') void notifySubmittedToJetty(sto, outcome.revision);
+  if (outcome.kind === 'submitted') void notifySubmittedToJetty(sto, outcome.revision, requestedBy);
 
   // The Shipments list keeps its pages for an hour; what was just sent (or refused) must show now, not later.
   if (outcome.kind !== 'retryable') {

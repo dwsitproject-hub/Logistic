@@ -252,6 +252,23 @@ describe('Submit to Jetty email: who receives it outside production', () => {
     expect(r).toMatchObject({ to: ['a@x.com', 'b@x.com'], cc: ['c@x.com'], redirected: false, configuredCount: 3 });
   });
 
+  it('production copies the person who submitted, once: not again when they are already in To or cc', () => {
+    expect(resolveNotifyRecipients(to, cc, true, 'Ryan.Pohan@energi-up.com').cc).toEqual(['c@x.com', 'Ryan.Pohan@energi-up.com']);
+    expect(resolveNotifyRecipients(to, cc, true, 'b@x.com').cc).toEqual(['c@x.com']);
+    expect(resolveNotifyRecipients(to, cc, true, 'C@x.com').cc).toEqual(['c@x.com']);
+    expect(resolveNotifyRecipients(to, undefined, true, 'me@x.com').cc).toEqual(['me@x.com']);
+  });
+
+  it('no submitter, or an address that is not valid, adds nobody', () => {
+    for (const bad of [null, undefined, '', 'not an address']) expect(resolveNotifyRecipients(to, cc, true, bad).cc).toEqual(['c@x.com']);
+  });
+
+  it('outside production the submitter is NOT copied: only the test address receives it', () => {
+    const r = resolveNotifyRecipients(to, cc, false, 'someone@x.com');
+    expect(r.to).toEqual([JPS_NOTIFY_NON_PRODUCTION_RECIPIENT]);
+    expect(r.cc).toEqual([]);
+  });
+
   it('anywhere else only the test address gets it, no cc, whatever is configured', () => {
     const r = resolveNotifyRecipients(to, cc, false);
     expect(r.to).toEqual([JPS_NOTIFY_NON_PRODUCTION_RECIPIENT]);
@@ -301,6 +318,24 @@ describe('Submit to Jetty email: attachments and the loading port', () => {
     expect(out.attachments.map((a) => a.filename)).toEqual(['contract.pdf', 'si.pdf', 'bl.pdf']);
     expect(out.attachments[0].path).toBe('/uploads/p/contract.pdf');
     expect(out.skipped).toEqual([]);
+  });
+
+  it('attaches every Loading file after Contract, SI and BL, each under its own name', () => {
+    const withLoading: NotifyDocumentRow[] = [
+      { document_type: 'SLD', file_name: 'loading-1.pdf', file_path: 'p/l1.pdf', label: 'Loading: loading-1.pdf' },
+      ...rows,
+      { document_type: 'SLD', file_name: 'loading-2.pdf', file_path: 'p/l2.pdf', label: 'Loading: loading-2.pdf' },
+    ];
+    const out = chooseNotifyAttachments(withLoading, () => MB, resolve);
+    expect(out.attachments.map((a) => a.filename)).toEqual(['contract.pdf', 'si.pdf', 'bl.pdf', 'loading-1.pdf', 'loading-2.pdf']);
+  });
+
+  it('when the total is over the limit the Loading files give way first, and the note names each one by its file', () => {
+    const withLoading: NotifyDocumentRow[] = [...rows, { document_type: 'SLD', file_name: 'loading-big.pdf', file_path: 'p/lb.pdf', label: 'Loading: loading-big.pdf' }];
+    const size = (p: string) => (p.endsWith('lb.pdf') ? 12 * MB : 2 * MB);
+    const out = chooseNotifyAttachments(withLoading, size, resolve, 15 * MB);
+    expect(out.attachments.map((a) => a.filename)).toEqual(['contract.pdf', 'si.pdf', 'bl.pdf']);
+    expect(out.skipped).toEqual([{ kind: 'Loading: loading-big.pdf', reason: 'ukuran melebihi batas lampiran' }]);
   });
 
   it('skips a file that is not on disk and says so, and keeps the others', () => {

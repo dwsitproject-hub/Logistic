@@ -11,7 +11,6 @@
 import fs from 'fs';
 import { query } from '../database/connection';
 import { resolveUploadAbsolutePath } from '../utils/fileUpload';
-import { COD_FILES_SQL, groupCodFiles, latestCodContracts, type CodFileRow } from '../utils/codFiles';
 import { sendEmail } from '../services/email.service';
 import { isEmailFeatureEnabled } from '../services/emailFeatures';
 import { parseEmailList } from '../integrations/registry';
@@ -350,8 +349,8 @@ export async function loadNotifyData(sto: EligibleSto, revision: number): Promis
 }
 
 /**
- * What goes out with the mail: the Contract of EACH PO of the STO (KLIP's own, else the newest uploaded in Commercial Documents), and the newest SI and BL of the STO, attached
- * as files. (JPS gets one Contract link, the newest of all; the mail carries every PO's contract.)
+ * What goes out with the mail: the newest SI and BL of the STO and every Loading file, attached as files, each only when it exists. No Contract (see loadNotifyAttachments);
+ * JPS itself still gets its Contract link.
  */
 export interface NotifyDocumentRow {
   document_type: string;
@@ -406,11 +405,12 @@ export interface NotifyAttachments {
 /** Together the attachments must stay below this: base64 makes a mail about a third bigger and mail servers refuse large messages. */
 export const NOTIFY_ATTACHMENT_LIMIT_BYTES = 15 * 1024 * 1024;
 
-const DOCUMENT_ORDER = ['CONTRACT', 'SI', 'BL'];
-const DOCUMENT_LABEL: Record<string, string> = { CONTRACT: 'Contract', SI: 'Shipping Instruction', BL: 'Bill of Lading' };
+// SLD is the "Loading" document of Edit Shipment (documents.document_type 'SLD'); it goes last, so when the total is over the limit the Loading files give way first.
+const DOCUMENT_ORDER = ['CONTRACT', 'SI', 'BL', 'SLD'];
+const DOCUMENT_LABEL: Record<string, string> = { CONTRACT: 'Contract', SI: 'Shipping Instruction', BL: 'Bill of Lading', SLD: 'Loading' };
 
 /**
- * Chooses which of the documents are attached, in the order Contract, SI, BL. A file that is not on disk is skipped, and so is one that would push the total over
+ * Chooses which of the documents are attached, in the order SI, BL, Loading (a Contract row, if one is ever given, goes first). A file that is not on disk is skipped, and so is one that would push the total over
  * the limit (a file is never cut). Pure apart from the two functions it is given, so the rules are tested without files.
  */
 export function chooseNotifyAttachments(
@@ -478,9 +478,8 @@ export function notifyShipmentScope(rows: NotifyShipmentRow[], fallbackShipmentI
 }
 
 /**
- * What the mail attaches, as files on disk: the Contract of EACH PO of the STO (a PO's own KLIP Contract, else the newest one uploaded in Commercial Documents) and the newest SI
- * and BL of the STO's shipments. A PO with no Contract anywhere is named in the "not attached" note, but only when the STO has several POs: with one, a missing Contract is
- * what the mail has always looked like.
+ * What the mail attaches, as files on disk: the newest SI and BL of the STO's shipments, then every Loading file uploaded for them. The Contract is NOT attached (Ryan,
+ * 2026-12-01): the recipients get it elsewhere, and the "Contract PO ... not attached" note went with it.
  */
 export async function loadNotifyAttachments(sto: EligibleSto): Promise<NotifyAttachments> {
   if (sto.shipment_ids.length === 0) return { attachments: [], skipped: [] };
@@ -497,18 +496,8 @@ export async function loadNotifyAttachments(sto: EligibleSto): Promise<NotifyAtt
             )`,
     [sto.shipment_ids],
   );
-  const scope = notifyShipmentScope(stoShipments.rows as NotifyShipmentRow[], sto.shipment_ids);
-  const shipmentIds = scope.shipmentIds;
-  let poKeys = scope.poKeys;
-  if (poKeys.length === 0) {
-    // The STO key matched nothing (it should not happen): the shipments the sweep itself found.
-    const pos = await query(
-      `SELECT DISTINCT ${PO_KEY_SQL} AS po_key FROM shipments s JOIN contracts c ON c.id = s.contract_id WHERE s.id::text = ANY($1::text[]) ORDER BY 1`,
-      [sto.shipment_ids],
-    );
-    poKeys = (pos.rows as Array<{ po_key: string | null }>).map((r) => String(r.po_key ?? '').trim()).filter(Boolean);
-  }
-  const [siBl, klipContracts] = await Promise.all([
+  const shipmentIds = notifyShipmentScope(stoShipments.rows as NotifyShipmentRow[], sto.shipment_ids).shipmentIds;
+  const [siBl, loadingDocs] = await Promise.all([
     query(
       `SELECT DISTINCT ON (UPPER(d.document_type)) UPPER(d.document_type) AS document_type, d.file_name, d.file_path
          FROM documents d
@@ -518,48 +507,23 @@ export async function loadNotifyAttachments(sto: EligibleSto): Promise<NotifyAtt
         ORDER BY UPPER(d.document_type), d.upload_date DESC NULLS LAST`,
       [shipmentIds],
     ),
+    // EVERY Loading file uploaded for the voyage, oldest first (not just the newest like SI / BL: they are separate papers, e.g. one per port).
     query(
-      `SELECT DISTINCT ON (${PO_KEY_SQL}) ${PO_KEY_SQL} AS po_key, d.file_name, d.file_path
+      `SELECT 'SLD' AS document_type, d.file_name, d.file_path
          FROM documents d
-         JOIN shipments s ON s.id = d.shipment_id
-         JOIN contracts c ON c.id = s.contract_id
-        WHERE s.id::text = ANY($1::text[])
+        WHERE d.shipment_id::text = ANY($1::text[])
           AND d.deleted_at IS NULL
-          AND UPPER(d.document_type) = 'CONTRACT'
-        ORDER BY ${PO_KEY_SQL}, d.upload_date DESC NULLS LAST`,
+          AND UPPER(d.document_type) = 'SLD'
+        ORDER BY d.upload_date ASC NULLS LAST, d.file_name`,
       [shipmentIds],
     ),
   ]);
-  const klip: NotifyContractSource[] = (klipContracts.rows as Array<{ po_key: string; file_name: string; file_path: string }>).map((r) => ({
-    poKey: String(r.po_key).trim(),
-    fileName: r.file_name,
-    filePath: r.file_path,
-  }));
-
-  // The POs with no Contract of their own in KLIP: the newest one uploaded in Commercial Documents, if any.
-  const cod: NotifyContractSource[] = [];
-  const needCod = poKeys.filter((po) => !klip.some((k) => k.poKey === po));
-  if (needCod.length > 0) {
-    try {
-      const codRows = await query(COD_FILES_SQL, [needCod, ['contract']]);
-      const latest = latestCodContracts(groupCodFiles(codRows.rows as CodFileRow[]), needCod);
-      if (latest.length > 0) {
-        const paths = await query(`SELECT id::text AS id, file_path FROM commercial_document_files WHERE id = ANY($1::uuid[])`, [latest.map((l) => l.version.id)]);
-        const pathById = new Map((paths.rows as Array<{ id: string; file_path: string }>).map((p) => [p.id, p.file_path]));
-        for (const l of latest) {
-          const filePath = pathById.get(l.version.id);
-          if (filePath) cod.push({ poKey: l.poNumber, fileName: l.version.fileName, filePath });
-        }
-      }
-    } catch (err) {
-      // The mail goes out with what KLIP holds: Commercial Documents is an addition, never a reason for the mail not to be sent.
-      logger.warn('Submit to Jetty mail: Commercial Documents contracts skipped', { error: (err as Error)?.message });
-    }
-  }
-
-  const contracts = chooseContractRowsPerPo(poKeys, klip, cod);
-  const out = chooseNotifyAttachments(
-    [...contracts.rows, ...(siBl.rows as NotifyDocumentRow[])],
+  return chooseNotifyAttachments(
+    [
+      ...(siBl.rows as NotifyDocumentRow[]),
+      // Named by its file in the "not attached" note: there can be several Loading files.
+      ...(loadingDocs.rows as NotifyDocumentRow[]).map((r) => ({ ...r, label: `Loading: ${r.file_name}` })),
+    ],
     (absolute) => {
       try {
         return fs.statSync(absolute).isFile() ? fs.statSync(absolute).size : null;
@@ -569,10 +533,6 @@ export async function loadNotifyAttachments(sto: EligibleSto): Promise<NotifyAtt
     },
     resolveUploadAbsolutePath,
   );
-  if (poKeys.length > 1) {
-    for (const po of contracts.missing) out.skipped.push({ kind: `Contract PO ${po}`, reason: 'belum diunggah di KLIP maupun Commercial Documents' });
-  }
-  return out;
 }
 
 /** The Submit to Jetty email's switches (Integrations > Email): the master switch and its own, which is off until someone switches it on. */
@@ -608,10 +568,23 @@ export interface NotifyRecipients {
  * Who gets the mail. Production: the settings' To and cc (an address in both gets one copy). Anywhere else: only the test address, no cc, whatever is configured,
  * and the settings do not even have to be filled in.
  */
-export function resolveNotifyRecipients(configuredTo: string | undefined, configuredCc: string | undefined, production: boolean): NotifyRecipients {
+export function resolveNotifyRecipients(
+  configuredTo: string | undefined,
+  configuredCc: string | undefined,
+  production: boolean,
+  submittedBy?: string | null,
+): NotifyRecipients {
   const to = parseEmailList(configuredTo).valid;
   const toKeys = new Set(to.map((a) => a.toLowerCase()));
-  const cc = parseEmailList(configuredCc).valid.filter((a) => !toKeys.has(a.toLowerCase()));
+  // The person who pressed Submit to Jetty is copied, so they hold what was sent. Once per address: not again when the settings already name them in To or cc.
+  const cc: string[] = [];
+  const ccKeys = new Set<string>();
+  for (const address of [...parseEmailList(configuredCc).valid, ...parseEmailList(submittedBy ?? undefined).valid]) {
+    const key = address.toLowerCase();
+    if (toKeys.has(key) || ccKeys.has(key)) continue;
+    ccKeys.add(key);
+    cc.push(address);
+  }
   const configuredCount = to.length + cc.length;
   if (production) return { to, cc, redirected: false, configuredCount };
   return { to: [JPS_NOTIFY_NON_PRODUCTION_RECIPIENT], cc: [], redirected: true, configuredCount };
@@ -673,7 +646,11 @@ export function buildRuleTestEmail(draft: NotifyRuleDraft): { subject: string; h
  * Nothing is sent while the master switch is off, when no rule applies, or when the applying rule is switched off. In production nothing is sent without a valid
  * recipient either; elsewhere the test address always receives it.
  */
-export async function notifySubmittedToJetty(sto: EligibleSto, revision: number): Promise<'sent' | 'off' | 'no_recipient' | 'failed'> {
+export async function notifySubmittedToJetty(
+  sto: EligibleSto,
+  revision: number,
+  submittedBy: string | null = null,
+): Promise<'sent' | 'off' | 'no_recipient' | 'failed'> {
   try {
     if (!isNotifyEnabled()) return 'off';
     const data = await loadNotifyData(sto, revision);
@@ -682,7 +659,7 @@ export async function notifySubmittedToJetty(sto: EligibleSto, revision: number)
       logger.info('JPS: Submit to Jetty email not sent, no active rule for this port', { stoKey: sto.sto_key, port: data.masterPort || null, rule: rule ? 'switched off' : 'none' });
       return 'off';
     }
-    const recipients = resolveNotifyRecipients(rule.emailTo, rule.emailCc, isProductionEnvironment());
+    const recipients = resolveNotifyRecipients(rule.emailTo, rule.emailCc, isProductionEnvironment(), submittedBy);
     if (recipients.to.length === 0) {
       logger.warn('JPS: Submit to Jetty email rule has no recipient, nothing sent', { stoKey: sto.sto_key, port: rule.port });
       return 'no_recipient';
