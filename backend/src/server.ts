@@ -25,6 +25,7 @@ import {
 import { SchedulerService } from './services/scheduler.service';
 import { onSchedulerLeaderStartup, startSchedulerLeaderElection, stopSchedulerLeaderElection } from './services/schedulerLeader.service';
 import { beginShutdown, checkReadiness, isShuttingDown } from './utils/healthState';
+import { isBackendApiOnly } from './utils/backendApiOnly';
 import { startCacheSyncListener, stopCacheSyncListener } from './services/cacheSync.service';
 import { wireCacheSync } from './services/cacheSyncWiring';
 import pool from './database/connection';
@@ -176,42 +177,46 @@ app.post(
 app.use('/api/partner/v1', createPartnerRouter());
 app.use(express.json({ limit: JSON_BODY_LIMIT }));
 app.use(express.urlencoded({ extended: true, limit: JSON_BODY_LIMIT }));
-const swaggerOptions = {
-  definition: {
-    openapi: '3.0.0',
-    info: {
-      title: 'KLIP API Documentation',
-      version: '1.0.0',
-      description: 'KPN Logistics Intelligence Platform API',
-    },
-    servers: [
-      {
-        url: `http://localhost:${PORT}`,
-        description: 'Development server',
+// API Documentation. BACKEND_API_ONLY=true (HA) leaves it out: the backend then serves /api, /auth/oidc/* and the health checks only.
+if (isBackendApiOnly()) {
+  logger.info('BACKEND_API_ONLY: /api-docs is not served');
+} else {
+  const swaggerOptions = {
+    definition: {
+      openapi: '3.0.0',
+      info: {
+        title: 'KLIP API Documentation',
+        version: '1.0.0',
+        description: 'KPN Logistics Intelligence Platform API',
       },
-    ],
-    components: {
-      securitySchemes: {
-        bearerAuth: {
-          type: 'http',
-          scheme: 'bearer',
-          bearerFormat: 'JWT',
+      servers: [
+        {
+          url: `http://localhost:${PORT}`,
+          description: 'Development server',
+        },
+      ],
+      components: {
+        securitySchemes: {
+          bearerAuth: {
+            type: 'http',
+            scheme: 'bearer',
+            bearerFormat: 'JWT',
+          },
         },
       },
+      security: [
+        {
+          bearerAuth: [],
+        },
+      ],
     },
-    security: [
-      {
-        bearerAuth: [],
-      },
-    ],
-  },
-  apis: ['./src/routes/*.ts'],
-};
+    apis: ['./src/routes/*.ts'],
+  };
 
-const swaggerSpec = swaggerJsdoc(swaggerOptions);
+  const swaggerSpec = swaggerJsdoc(swaggerOptions);
 
-// API Documentation
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+}
 
 // Health check (also under /api for Nginx proxy: /api/health → backend /api/health)
 // `uploads` is only reported when the marker check is on (production): 'ok', or 'NOT_ON_SHARE' when the container runs without the Synology mount.
@@ -306,7 +311,7 @@ let httpServer: import('http').Server | null = null;
 if (process.env.NODE_ENV !== 'test') {
   httpServer = app.listen(PORT, async () => {
     logger.info(`🚀 Server is running on port ${PORT}`);
-    logger.info(`📚 API Documentation available at http://localhost:${PORT}/api-docs`);
+    if (!isBackendApiOnly()) logger.info(`📚 API Documentation available at http://localhost:${PORT}/api-docs`);
     logUploadsRootStatusAtStart();
 
     try {

@@ -1,0 +1,15 @@
+# OPT-IN overlay: pin the backend's Docker network to a subnet of ours (HA, guideline v4 rule R8).
+#
+#   docker compose -f docker-compose.backend.yml -f docker-compose.backend.remote-db.yml -f docker-compose.backend.sap-share.yml -f docker-compose.backend.subnet.yml up -d
+#   with KLIP_BACKEND_SUBNET=<a /24 outside 172.16.0.0/12 and the office ranges, from Infra's port-and-subnet register> in /opt/klip/.env
+#
+# Why: without it Docker picks the next free 172.x range for compose's network. A range that lands on 172.30.0.0/16 hid the route to the Synology (Sept/Oct), and one on
+# 172.31.0.0/16 hides Zone B (172.31.96.0/20) from the server (Dec 1). A /24 out of the VPC ranges cannot hide anything.
+#
+# NOT used by the deploy scripts yet, on purpose: changing a running network's subnet recreates the network and the containers on it (a restart), so it is done once, at the
+# pilot and at cutover, never as a side effect of a routine deploy. The required variable makes the overlay refuse to start without a value.
+networks:
+  klip-backend-network:
+    ipam:
+      config:
+        - subnet: ${KLIP_BACKEND_SUBNET:?set KLIP_BACKEND_SUBNET in /opt/klip/.env, a /24 from Infra's register, e.g. 192.168.251.0/24}

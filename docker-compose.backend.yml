@@ -79,6 +79,10 @@ services:
       UPLOAD_DIR: /app/uploads
       # commercial-docs/{YYYY}/{MM} NAS layout is production-only. SIT/local leave these unset/0.
       KLIP_ENV: ${KLIP_ENV:-}
+      # Upload-root marker check (utils/uploadsGuard.ts): the app refuses uploads, and /health/ready answers 503, when the upload folder is not the Synology share.
+      # It MUST be passed here: the deploy script reads UPLOADS_REQUIRE_MARKER from /opt/klip/.env, but the app only sees what this block or backend/.env hands it. Found 2026-12-01:
+      # the line was in /opt/klip/.env only, so the container never saw it and the guard was off while the deploy check said OK.
+      UPLOADS_REQUIRE_MARKER: ${UPLOADS_REQUIRE_MARKER:-}
       KLIP_COMMERCIAL_DOCS_SHARE: ${KLIP_COMMERCIAL_DOCS_SHARE:-0}
       # GEMINI_API_KEY comes from env_file: ./backend/.env (do not override here or it will be empty)
       # ANTHROPIC_API_KEY does too, and is REQUIRED — it powers KLIP Agent AI (chat) and the AI

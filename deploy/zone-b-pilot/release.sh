@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+#
+# Rolling release of the KLIP Zone B pilot.
+#
+#   bash release.sh be <branch>     build the backend image, migrate ONCE, then replace backend-1 and backend-2 one at a time (each only after the last is healthy)
+#   bash release.sh fe <branch>     build the frontend image, then (re)start the frontend and the nginx
+#
+# Runs preflight.sh first and stops if it fails. The previous backend image is kept as :prev, so going back is `docker tag klip-pilot-backend:prev klip-pilot-backend:current`
+# and a recreate. Run it from a SEPARATE clone (e.g. /opt/klip-pilot-src), never from the production checkout: it switches branch.
+# Not run by the author (no Docker on the machine it was written on).
+
+set -euo pipefail
+
+ROLE="${1:-}"; BRANCH="${2:-}"
+[[ ("$ROLE" == "be" || "$ROLE" == "fe") && -n "$BRANCH" ]] || { echo "usage: bash release.sh be|fe <branch>"; exit 2; }
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+PILOT_DIR="${KLIP_PILOT_DIR:-/opt/klip-pilot}"
+SETTINGS="$PILOT_DIR/pilot.env"
+
+# A production checkout carries backend/.env. This script switches branch and builds from the tree: it must never run there.
+if [[ -f "$REPO/backend/.env" ]]; then
+  echo "REFUSED: $REPO has backend/.env, so it looks like a PRODUCTION checkout. Use a separate clone for the pilot (git clone <repo> /opt/klip-pilot-src)."
+  exit 1
+fi
+
+bash "$HERE/preflight.sh" "$ROLE"
+
+COMPOSE=(docker compose -p klip-pilot -f "$HERE/docker-compose.ha.yml" --env-file "$SETTINGS")
+
+echo "== code: $BRANCH"
+git -C "$REPO" fetch origin "$BRANCH"
+git -C "$REPO" checkout "$BRANCH"
+git -C "$REPO" pull --ff-only origin "$BRANCH"
+echo "   at $(git -C "$REPO" log --oneline -1)"
+
+wait_healthy() {
+  local name="$1" i status
+  for i in $(seq 1 60); do
+    status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$name" 2>/dev/null || echo missing)"
+    [[ "$status" == "healthy" ]] && { echo "   $name healthy"; return 0; }
+    sleep 3
+  done
+  echo "   $name did not become healthy in 180 s (last status: $status). Stopping here; the other node was not touched."
+  docker logs --tail 30 "$name" 2>&1 | sed 's/^/   | /'
+  return 1
+}
+
+if [[ "$ROLE" == "be" ]]; then
+  docker tag klip-pilot-backend:current klip-pilot-backend:prev 2>/dev/null && echo "== kept the running image as :prev" || true
+  echo "== build"
+  "${COMPOSE[@]}" build backend-1
+  echo "== migrations, once (the containers start with SKIP_DB_MIGRATIONS=true)"
+  "${COMPOSE[@]}" run --rm --no-deps --entrypoint node backend-1 dist/database/migrate.js
+  echo "== mail catcher"
+  "${COMPOSE[@]}" up -d mailpit
+  echo "== rolling replace, one node at a time"
+  for svc in backend-1 backend-2; do
+    "${COMPOSE[@]}" up -d --no-deps --force-recreate "$svc"
+    wait_healthy "klip-pilot-be-${svc#backend-}"
+  done
+  echo "== done: both backends healthy. Next: bash preflight.sh fe && bash release.sh fe $BRANCH"
+else
+  echo "== build"
+  "${COMPOSE[@]}" build frontend
+  echo "== (re)start frontend and nginx"
+  "${COMPOSE[@]}" up -d --no-deps --force-recreate frontend
+  wait_healthy "klip-pilot-fe" || true
+  "${COMPOSE[@]}" up -d --no-deps --force-recreate nginx
+  wait_healthy "klip-pilot-nginx"
+  echo "== done: http://<this server>:$(grep -E '^PILOT_FE_PORT=' "$SETTINGS" | tail -1 | cut -d= -f2 | sed 's/[[:space:]#].*//') /health should answer 200"
+fi
