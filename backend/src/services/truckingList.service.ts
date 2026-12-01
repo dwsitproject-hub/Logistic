@@ -36,6 +36,7 @@ import { listSortThenByKey, resolveListSortRequest, type ListSortEntry } from '.
 import { wrapTruckingListQueryWithStoExpansion, buildTruckingExpansionKeysCountSql } from '../utils/truckingListStoExpandSql';
 import { ListCacheKeepWarm } from '../utils/listCacheKeepWarm';
 import { invalidateRegisteredListCaches } from '../utils/listCacheRegistry';
+import { broadcastCacheInvalidation } from './cacheSync.service';
 import { parseOptionalStrictDateRange } from '../utils/strictDateInput';
 import {
   buildTruckingExpansionKeyOrderBy,
@@ -561,11 +562,21 @@ export function clearTruckingListMemoryCaches(): void {
 export function invalidateTruckingListCache(options?: { scheduleSnapshotRefresh?: boolean }): void {
   clearTruckingListMemoryCaches();
   invalidateRegisteredListCaches();
+  // HA: the other backend nodes hold their own copies of these caches.
+  broadcastCacheInvalidation('trucking');
   markPipelineDailySummaryStale(['trucking'], {
     schedule: options?.scheduleSnapshotRefresh !== false,
   }).catch(() => {});
   // Rebuild the recently used pages in the background so the next viewer after an
   // edit is served from memory instead of paying the full query cost.
+  PAGE_KEEP_WARM.rewarmRecentlyUsed();
+  SUMMARY_KEEP_WARM.rewarmRecentlyUsed();
+}
+
+/** Another backend node took an edit and told us (cacheSync.service): clear and re-warm what THIS node holds. No database write, no broadcast. */
+export function invalidateTruckingListCachesFromPeer(): void {
+  clearTruckingListMemoryCaches();
+  invalidateRegisteredListCaches();
   PAGE_KEEP_WARM.rewarmRecentlyUsed();
   SUMMARY_KEEP_WARM.rewarmRecentlyUsed();
 }
