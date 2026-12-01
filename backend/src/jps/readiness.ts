@@ -169,6 +169,18 @@ async function loadSentPayload(stoKey: string, revision: number): Promise<unknow
   return r.rows[0]?.payload ?? null;
 }
 
+/** The discharge port the check shows: each row's Master Port name when it has one, else the text SAP wrote; one entry per name. */
+export function dischargePortValue(
+  rows: ReadonlyArray<{ discharge_port_id?: unknown; port_of_discharge?: unknown }>,
+  portNames: ReadonlyMap<string, string>,
+): string {
+  const shown = rows.map((r) => {
+    const master = r.discharge_port_id != null ? portNames.get(String(r.discharge_port_id)) : undefined;
+    return master ?? String(r.port_of_discharge ?? '(empty)');
+  });
+  return [...new Set(shown)].join(', ');
+}
+
 /** Each condition of the eligibility rule, read on its own across the STO's shipment rows (the rule needs ONE row to pass them all). */
 async function loadEligibilityChecks(stoKey: string, enabledPorts: string[], listedPorts: string[]): Promise<ReadinessCheck[]> {
   const res = await query(
@@ -218,12 +230,20 @@ async function loadEligibilityChecks(stoKey: string, enabledPorts: string[], lis
   const portListedOff = !portOk && any((r) => idIn(r.discharge_port_id, r.listed_port_ids));
   const portResolved = any((r) => r.discharge_port_id != null);
 
+  // Shown as the Master Port (PORT BONTANG), not as SAP wrote it (EUP PALM & LAURIC BONTANG); SAP's text only when the shipment has no Master Port.
+  const portIds = [...new Set(rows.map((r) => r.discharge_port_id).filter((id) => id != null).map(String))];
+  const portNames = new Map<string, string>();
+  if (portIds.length > 0) {
+    const named = await query(`SELECT id::text AS id, port FROM master_loading_ports WHERE id = ANY($1::uuid[])`, [portIds]);
+    for (const p of named.rows as Array<{ id: string; port: string }>) portNames.set(String(p.id), String(p.port));
+  }
+
   const checks: ReadinessCheck[] = [
     {
       key: 'discharge_port',
       label: 'Discharge port is switched on for JPS',
       ok: portOk,
-      value: [...new Set(rows.map((r) => String(r.port_of_discharge ?? '(empty)')))].join(', '),
+      value: dischargePortValue(rows, portNames),
       fix: portListedOff
         ? 'The port is listed but not switched on yet: an ADMIN switches it on in Integrations > JPS > Ports.'
         : portResolved
