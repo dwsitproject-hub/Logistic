@@ -1,0 +1,123 @@
+# KLIP Zone B pilot (guideline v4, "Zone B pilot recipe"): TWO backend containers, one frontend, an nginx that spreads /api over both, and a mail catcher,
+# completely cut off from production. Nothing here touches the production database, share, mail, Hub or partners: preflight.sh refuses to start if the settings point at any of them.
+#
+#   cd /opt/klip/deploy/zone-b-pilot && bash preflight.sh be && bash release.sh be <branch> && bash preflight.sh fe && bash release.sh fe <branch>
+#   Settings live OUTSIDE the checkout: /opt/klip-pilot/pilot.env (copy pilot.env.example). A git pull never overwrites them and no secret is in Git.
+#
+# Built from the same Dockerfiles as production; only the settings differ. NOT run by the author (no Docker on the machine it was written on): preflight.sh and a first
+# `docker compose config` are the first thing to run.
+
+x-backend: &backend
+  build:
+    context: ../../backend
+    dockerfile: Dockerfile
+  image: klip-pilot-backend:current
+  env_file:
+    - ${KLIP_PILOT_DIR:-/opt/klip-pilot}/pilot.env
+  environment:
+    NODE_ENV: production
+    PORT: 5001
+    # Migrations run ONCE, from release.sh, before the containers: two nodes starting together must not both migrate (rule R7).
+    SKIP_DB_MIGRATIONS: "true"
+    # The backend answers /api, /auth/oidc/* and the health checks only (rule R3); sessions are shared through the database; one hop (the frontend nginx) is trusted.
+    BACKEND_API_ONLY: "true"
+    SESSION_STORE: postgres
+    TRUST_PROXY: "1"
+    # Wait for the ALB / nginx to stop sending, finish what is running, leave within docker's grace period (rule: exit within ~25 s).
+    SHUTDOWN_DRAIN_MS: "3000"
+    SHUTDOWN_FORCE_MS: "20000"
+  volumes:
+    # The pilot's own file store, shared by both backends (the production Synology share is NEVER mounted here). The upload marker check stays off.
+    - klip_pilot_uploads:/app/uploads
+  networks:
+    - klip-pilot
+  restart: unless-stopped
+  stop_grace_period: 30s
+  healthcheck:
+    test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5001/health/ready',(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 60s
+
+services:
+  backend-1:
+    <<: *backend
+    container_name: klip-pilot-be-1
+    ports:
+      - "127.0.0.1:${PILOT_BE1_PORT:-15051}:5001"
+
+  backend-2:
+    <<: *backend
+    container_name: klip-pilot-be-2
+    ports:
+      - "127.0.0.1:${PILOT_BE2_PORT:-15052}:5001"
+
+  # Every mail the pilot sends lands here and nowhere else. Web UI on this host only: ssh -L 8025:127.0.0.1:8025 <host>
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: klip-pilot-mailpit
+    networks:
+      - klip-pilot
+    ports:
+      - "127.0.0.1:8025:8025"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: /api
+        # Empty on purpose: the nginx below is what splits /api over both backends; Next.js must not proxy to ONE of them.
+        BACKEND_INTERNAL_URL: ""
+        NEXT_PUBLIC_JPS_ENABLED: "false"
+    image: klip-pilot-frontend:current
+    container_name: klip-pilot-fe
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      HOST: 0.0.0.0
+      HOSTNAME: 0.0.0.0
+    networks:
+      - klip-pilot
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  # The "FE nginx" of guideline v4: the ALB talks to THIS (port ${PILOT_FE_PORT}), it forwards /api and /auth to both backends by name and everything else to Next.js.
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: klip-pilot-nginx
+    depends_on:
+      - frontend
+    environment:
+      BACKEND_A: backend-1:5001
+      BACKEND_B: backend-2:5001
+      FRONTEND_UPSTREAM: frontend:3001
+      KLIP_SERVER_NAME: ${KLIP_PILOT_HOSTNAME:-_}
+      TRUSTED_PROXY_CIDR_A: ${TRUSTED_PROXY_CIDR_A:-172.28.80.0/20}
+      TRUSTED_PROXY_CIDR_B: ${TRUSTED_PROXY_CIDR_B:-172.31.96.0/20}
+    volumes:
+      - ../../docs/nginx/klip-ha.conf.template:/etc/nginx/templates/default.conf.template:ro
+    ports:
+      - "${PILOT_FE_PORT:-8083}:80"
+    networks:
+      - klip-pilot
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  klip_pilot_uploads:
+
+networks:
+  klip-pilot:
+    driver: bridge
+    ipam:
+      config:
+        # A /24 outside 172.16.0.0/12 and the office ranges, from Infra's register (rule R8). preflight.sh checks it against the server's routes.
+        - subnet: ${KLIP_PILOT_SUBNET:?set KLIP_PILOT_SUBNET in pilot.env, a /24 from Infra's register, e.g. 192.168.251.0/24}

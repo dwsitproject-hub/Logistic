@@ -1,0 +1,93 @@
+# KLIP frontend nginx for TWO backend nodes (HA, guideline v4): the ALB sends everything here, this nginx forwards /api and /auth to BOTH backends by name.
+#
+# It is an nginx "template": the official nginx image fills ${NAMES} from the container's environment at start (mount this file at /etc/nginx/templates/default.conf.template).
+# nginx's own $variables are left alone. The same file is the pattern for the host nginx at cutover (replace the ${...} by hand, or run envsubst on it).
+#
+#   BACKEND_A, BACKEND_B     the two backends, host:port, BY NAME (decision D3), e.g. klip-be-a.<zone>:5001. Never 172.28.80.51 or a public EIP.
+#   FRONTEND_UPSTREAM        the Next.js server of THIS node, e.g. 127.0.0.1:3001 or frontend:3001
+#   KLIP_SERVER_NAME         klip.kpndomain.com (a test hostname in a pilot, or _)
+#   TRUSTED_PROXY_CIDR_A/B   where the ALB's own addresses sit (172.28.80.0/20 and 172.31.96.0/20): the client IP is restored from X-Forwarded-For only from there
+#
+# What it keeps from docs/nginx/klip-kpndomain.conf: 64 MB uploads (SAP and claim files), 300 s read timeout (cold pages, imports), /api/ and /auth/ to the backend (the OIDC login lives
+# under /auth, not /api), everything else to Next.js. What it adds: two backends with passive failover, the real client IP, /health answered by Next.js (the ALB health check).
+
+upstream klip_backend {
+    server ${BACKEND_A} max_fails=2 fail_timeout=10s;
+    server ${BACKEND_B} max_fails=2 fail_timeout=10s;
+    keepalive 16;
+}
+
+upstream klip_frontend {
+    server ${FRONTEND_UPSTREAM};
+    keepalive 16;
+}
+
+# Behind the ALB the scheme is whatever the ALB listener speaks; when it is HTTPS the ALB says so in X-Forwarded-Proto and the session cookie's "secure" flag depends on it.
+map $http_x_forwarded_proto $klip_proto {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${KLIP_SERVER_NAME};
+
+    # The client IP: the ALB appends it to X-Forwarded-For. Trust that header only from the ALB's own addresses, then pass the restored address on, so the backend (TRUST_PROXY=1,
+    # this nginx being its one hop) records the visitor and not the ALB in the audit log and the rate limiter.
+    set_real_ip_from ${TRUSTED_PROXY_CIDR_A};
+    set_real_ip_from ${TRUSTED_PROXY_CIDR_B};
+    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+
+    # SAP and claim imports are spreadsheet uploads; the default 1m rejects the larger ones.
+    client_max_body_size 64m;
+
+    # Snapshot rebuilds and cold pages are slow by design; the default 60s turns them into 504s that look like application errors.
+    proxy_read_timeout    300s;
+    proxy_send_timeout    300s;
+    proxy_connect_timeout 5s;
+
+    # --- API and login -> both backends ---
+    # A request that fails to REACH a backend (refused, timed out, 502/503) goes to the other one; one that a backend already received is not repeated (no "non_idempotent"),
+    # so a POST is never sent twice. A backend that is shutting down answers 503 on /health/ready and finishes what it holds.
+    location /auth/ {
+        proxy_pass http://klip_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_next_upstream error timeout http_502 http_503;
+        proxy_next_upstream_tries 2;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header X-Forwarded-Proto $klip_proto;
+    }
+
+    location /api/ {
+        proxy_pass http://klip_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_next_upstream error timeout http_502 http_503;
+        proxy_next_upstream_tries 2;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header X-Forwarded-Proto $klip_proto;
+    }
+
+    # --- everything else, /health included -> Next.js of this node ---
+    # The ALB health check (HEAD /health) lands here and is answered by the Next.js route frontend/src/app/health/route.ts: 200 only while BOTH this nginx and Next.js are up.
+    location / {
+        proxy_pass http://klip_frontend;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header X-Forwarded-Proto $klip_proto;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        "upgrade";
+    }
+}
