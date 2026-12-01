@@ -1847,6 +1847,8 @@ export class SapMasterV2ImportService {
       }
 
       if (processedRecords > 0) {
+        // New SAP discharge texts that end with a Master Port ("PLANT EUP BONTANG") are filed under that port BEFORE the caches and snapshots below rebuild; never throws.
+        await (await import('../utils/masterPortAutoMap')).autoMapSapPortTexts();
         invalidateShipmentsListCache({ refreshOilLoss: false });
         invalidateShippingPerformanceRowCache();
         /*

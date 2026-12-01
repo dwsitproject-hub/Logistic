@@ -347,6 +347,11 @@ if (process.env.NODE_ENV !== 'test') {
      * HA: work that touches SHARED state (the database snapshots, pre-planned groups) runs on the scheduler leader only, once, when this node first leads. With two backends the
      * other node does not repeat it, and a node that takes over from a dead leader still does. The in-memory page-cache warmers further down stay on every node: each has its own memory.
      */
+    // SAP discharge texts that end with a Master Port ("PLANT EUP BONTANG") are filed under it once at start, as after each import (utils/masterPortAutoMap.ts); never throws.
+    onSchedulerLeaderStartup('master port auto-map', async () => {
+      await (await import('./utils/masterPortAutoMap')).autoMapSapPortTexts();
+    });
+
     onSchedulerLeaderStartup('pre-planned startup rebuild', async () => {
       try {
         const { schedulePrePlannedRebuildIfEnabled } = await import('./services/prePlannedGroup.service');
