@@ -23,6 +23,11 @@ import {
   startShipmentSummaryCacheWarmer,
 } from './services/shipmentSummaryWarmer.service';
 import { SchedulerService } from './services/scheduler.service';
+import { onSchedulerLeaderStartup, startSchedulerLeaderElection, stopSchedulerLeaderElection } from './services/schedulerLeader.service';
+import { beginShutdown, checkReadiness, isShuttingDown } from './utils/healthState';
+import { startCacheSyncListener, stopCacheSyncListener } from './services/cacheSync.service';
+import { wireCacheSync } from './services/cacheSyncWiring';
+import pool from './database/connection';
 import { PipelineDailySummaryService, isPipelineDailySummaryFresh } from './services/pipelineDailySummary.service';
 import { ContractQtyMoveSnapshotService, isContractQtyMoveSnapshotFresh } from './services/contractQtyMoveSnapshot.service';
 import { ContractStoAggSnapshotService, isContractStoAggSnapshotFresh } from './services/contractStoAggSnapshot.service';
@@ -221,6 +226,23 @@ app.get('/health', (_req, res) => {
 app.get('/api/health', (_req, res) => {
   res.json(healthBody());
 });
+// Load balancer checks (HA). Live: the process answers, static, never touches the database. Ready: this node can serve (database, uploads on the share, not shutting down); 503 pulls it
+// out of rotation without restarting it. See utils/healthState.ts.
+const liveHandler = (_req: express.Request, res: express.Response) => {
+  res.json({ status: 'OK' });
+};
+const readyHandler = async (_req: express.Request, res: express.Response) => {
+  const result = await checkReadiness({
+    pingDatabase: () => pool.query('SELECT 1'),
+    uploadsRequired: uploadsMarkerRequired,
+    uploadsProblem: uploadsRootProblem,
+  });
+  res.status(result.status).json(result.body);
+};
+app.get('/health/live', liveHandler);
+app.get('/api/health/live', liveHandler);
+app.get('/health/ready', readyHandler);
+app.get('/api/health/ready', readyHandler);
 
 // Downstream Hub SSO — legacy HS256 bridge (opt-in via SSO_LEGACY_BRIDGE=true).
 if (process.env.SSO_LEGACY_BRIDGE === 'true') {
@@ -279,8 +301,10 @@ app.use(notFoundHandler);
 app.use(errorHandler);
 
 // Start server (skipped in automated tests so Vitest can import `app` without binding a port)
+let httpServer: import('http').Server | null = null;
+
 if (process.env.NODE_ENV !== 'test') {
-  app.listen(PORT, async () => {
+  httpServer = app.listen(PORT, async () => {
     logger.info(`🚀 Server is running on port ${PORT}`);
     logger.info(`📚 API Documentation available at http://localhost:${PORT}/api-docs`);
     logUploadsRootStatusAtStart();
@@ -311,14 +335,23 @@ if (process.env.NODE_ENV !== 'test') {
       logger.error('Failed to initialize scheduler service:', error);
     }
 
-    // KMAPS partner records: rebuilt in the background while the integration is on (partner/loop.ts).
+    // KMAPS partner records: rebuilt in the background while the integration is on (partner/loop.ts). Safe on every node: its rebuild and sends are locked in the database.
     startPartnerRefreshLoop();
 
-    void import('./services/prePlannedGroup.service')
-      .then(({ schedulePrePlannedRebuildIfEnabled }) => schedulePrePlannedRebuildIfEnabled('startup'))
-      .catch((error) => logger.warn('Pre-planned startup rebuild skipped', { error }));
+    /*
+     * HA: work that touches SHARED state (the database snapshots, pre-planned groups) runs on the scheduler leader only, once, when this node first leads. With two backends the
+     * other node does not repeat it, and a node that takes over from a dead leader still does. The in-memory page-cache warmers further down stay on every node: each has its own memory.
+     */
+    onSchedulerLeaderStartup('pre-planned startup rebuild', async () => {
+      try {
+        const { schedulePrePlannedRebuildIfEnabled } = await import('./services/prePlannedGroup.service');
+        void schedulePrePlannedRebuildIfEnabled('startup').catch((error) => logger.warn('Pre-planned startup rebuild skipped', { error }));
+      } catch (error) {
+        logger.warn('Pre-planned startup rebuild skipped', { error });
+      }
+    });
 
-    setImmediate(async () => {
+    onSchedulerLeaderStartup('startup snapshot refresh', async () => {
       try {
         const [truckingFresh, shipmentFresh, qtySnapshotFresh, stoAggSnapshotFresh, latestSpdSnapshotFresh] =
           await Promise.all([
@@ -358,6 +391,13 @@ if (process.env.NODE_ENV !== 'test') {
         logger.warn('Oil loss snapshot startup refresh skipped', { error });
       }
     });
+
+    // HA: clear the local list caches when another node reports an edit (services/cacheSync.service.ts).
+    wireCacheSync();
+    void startCacheSyncListener();
+
+    // Every startup task above is registered; now the node competes for the scheduler lock (see services/schedulerLeader.service.ts). Resolves after the first attempt.
+    await startSchedulerLeaderElection();
 
     /*
      * Warm the page caches ONE AT A TIME.
@@ -435,20 +475,35 @@ if (process.env.NODE_ENV !== 'test') {
   });
 }
 
-// Graceful shutdown
-process.on('SIGTERM', () => {
-  logger.info('SIGTERM received, shutting down gracefully...');
+/*
+ * Graceful shutdown (HA). In order: /health/ready turns 503 so the load balancer stops sending traffic; the scheduler lock is handed back so the other node leads at its next
+ * attempt; after SHUTDOWN_DRAIN_MS (default 0) the listener closes and in-flight requests finish; the process exits when they are done or after SHUTDOWN_FORCE_MS (default 5000,
+ * which must stay under `docker stop`'s 10 s). With ONE backend this is the old behaviour plus a short wait for requests already running.
+ */
+async function gracefulShutdown(signal: string): Promise<void> {
+  if (isShuttingDown()) return;
+  beginShutdown();
+  logger.info(`${signal} received, shutting down gracefully...`);
   SchedulerService.shutdown();
   stopShippingPerformanceCacheWarmer();
-  process.exit(0);
-});
+  await stopSchedulerLeaderElection();
+  await stopCacheSyncListener();
+  const drainMs = Math.max(0, parseInt(process.env.SHUTDOWN_DRAIN_MS || '0', 10) || 0);
+  const forceMs = Math.max(1000, parseInt(process.env.SHUTDOWN_FORCE_MS || '5000', 10) || 5000);
+  const force = setTimeout(() => process.exit(0), drainMs + forceMs);
+  force.unref();
+  setTimeout(() => {
+    if (!httpServer) {
+      process.exit(0);
+      return;
+    }
+    httpServer.close(() => process.exit(0));
+    httpServer.closeIdleConnections?.();
+  }, drainMs);
+}
 
-process.on('SIGINT', () => {
-  logger.info('SIGINT received, shutting down gracefully...');
-  SchedulerService.shutdown();
-  stopShippingPerformanceCacheWarmer();
-  process.exit(0);
-});
+process.on('SIGTERM', () => void gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => void gracefulShutdown('SIGINT'));
 
 export default app;
 

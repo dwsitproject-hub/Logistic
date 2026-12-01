@@ -1,4 +1,5 @@
-import { Pool, PoolClient, QueryResult } from 'pg';
+import fs from 'fs';
+import { Client, Pool, PoolClient, QueryResult } from 'pg';
 import dotenv from 'dotenv';
 import logger from '../utils/logger';
 import { isTransientDbError, transientRetryDelayMs } from './transientDbError';
@@ -34,7 +35,22 @@ const poolConnectionTimeoutMs = parseInt(
   10,
 );
 
-const pool = new Pool({
+/**
+ * TLS to the database, from DB_SSL (the libpq sslmode names): unset / disable = none (what every host did before); require / true = encrypted, certificate NOT checked
+ * (libpq sslmode=require, what ApsaraDB expects); verify-ca / verify-full = encrypted and the certificate checked against DB_SSL_CA_FILE (a PEM path) or the system roots.
+ * A managed database (ApsaraDB PostgreSQL HA) is reached over TLS; a container on the same Docker network is not.
+ */
+export function dbSslConfig(env: NodeJS.ProcessEnv = process.env): false | { rejectUnauthorized: boolean; ca?: string } {
+  const mode = String(env.DB_SSL || '').trim().toLowerCase();
+  if (!mode || mode === 'disable' || mode === 'false' || mode === '0' || mode === 'off') return false;
+  if (mode === 'verify-ca' || mode === 'verify-full') {
+    const caFile = String(env.DB_SSL_CA_FILE || '').trim();
+    return { rejectUnauthorized: true, ...(caFile ? { ca: fs.readFileSync(caFile, 'utf8') } : {}) };
+  }
+  return { rejectUnauthorized: false };
+}
+
+const baseDbConfig = {
   host: process.env.DB_HOST || 'localhost',
   port: parseInt(process.env.DB_PORT || '5432'),
   database: process.env.DB_NAME || 'klip_db',
@@ -67,7 +83,18 @@ const pool = new Pool({
   // ~9.7s of it). JIT only changes how the executor evaluates expressions, never
   // query results or plans, so this is a pure latency win for our workload.
   options: '-c jit=off',
-});
+};
+
+const pool = new Pool({ ...baseDbConfig, ssl: dbSslConfig() });
+
+/**
+ * A connection of its own, outside the pool, for what must live as long as the process: a session-level advisory lock (the scheduler leader), or LISTEN. A pooled client can
+ * be recycled and would silently drop either. The caller owns it: connect(), handle 'error', and end() it.
+ * `applicationName` shows in pg_stat_activity, so a person can tell which connection is the scheduler leader (docs/scripts/diag-ha-state.cjs).
+ */
+export function createDedicatedClient(applicationName = 'klip-dedicated'): Client {
+  return new Client({ ...baseDbConfig, ssl: dbSslConfig(), application_name: applicationName });
+}
 
 pool.on('connect', () => {
   logger.info('Database connected successfully');

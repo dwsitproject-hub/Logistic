@@ -8,6 +8,7 @@ import { runContractEtaReminderJob } from './contractEtaReminder.service';
 import { runSapFolderAutoImportJob } from './sapFolderAutoImport.service';
 import { runPoCreatorsAutoLoadJob } from './poCreators.service';
 import { claimAutoImportCron, isClaimAutoImportEnabled, runClaimAutoImportJob } from './claimDataAutoImport.service';
+import { isSchedulerEnabled, leaderOnly, onSchedulerLeaderStartup } from './schedulerLeader.service';
 
 export interface ScheduledImport {
   id: string;
@@ -27,8 +28,12 @@ export class SchedulerService {
    * Initialize the scheduler service
    */
   static initialize(): void {
+    if (!isSchedulerEnabled()) {
+      logger.info('Scheduler service not started: SCHEDULER_ENABLED=false on this node');
+      return;
+    }
     logger.info('Initializing scheduler service...');
-    
+
     // Create default scheduled imports for Logistics Overview
     this.createDefaultSchedules();
     
@@ -58,9 +63,9 @@ export class SchedulerService {
     const schedule = claimAutoImportCron();
     cron.schedule(
       schedule,
-      async () => {
+      leaderOnly('claim data auto-import', async () => {
         await runClaimAutoImportJob();
-      },
+      }),
       { timezone: 'Asia/Jakarta' },
     );
     logger.info(`Claim Data auto-import cron scheduled: ${schedule} (Asia/Jakarta)`);
@@ -80,9 +85,9 @@ export class SchedulerService {
     const schedule = process.env.PO_CREATORS_AUTO_LOAD_CRON || '30 6-10 * * *';
     cron.schedule(
       schedule,
-      async () => {
+      leaderOnly('po creators auto-load', async () => {
         await runPoCreatorsAutoLoadJob();
-      },
+      }),
       { timezone: 'Asia/Jakarta' },
     );
     logger.info(`PO creators auto-load cron scheduled: ${schedule} (Asia/Jakarta)`);
@@ -101,9 +106,9 @@ export class SchedulerService {
     const schedule = process.env.CONTRACT_ETA_REMINDER_CRON || '0 7 * * *';
     cron.schedule(
       schedule,
-      async () => {
+      leaderOnly('contract ETA reminder', async () => {
         await runContractEtaReminderJob();
-      },
+      }),
       { timezone: 'Asia/Jakarta' },
     );
     logger.info(`Contract ETA reminder cron scheduled: ${schedule} (Asia/Jakarta)`);
@@ -125,10 +130,17 @@ export class SchedulerService {
      */
     // 1 minute, not 10: on 2026-10-08 the backend was killed (container memory cap) and restarted within minutes of an import
     // starting, so a 10-minute limit left the dead import 'processing' - and the page counting elapsed time - until it was cancelled.
-    void import('./sapImportRecovery.service').then(({ failStaleSapImports }) =>
-      failStaleSapImports({ olderThanMinutes: 1, reason: 'Import interrupted by a backend restart. Upload the file again.' }),
-    );
-    void import('./sapFolderAutoImport.service').then(({ closeRunsInterruptedByRestart }) => closeRunsInterruptedByRestart());
+    //
+    // With TWO backends that reasoning breaks: an upload can be running on the OTHER node when this one restarts or takes the lead, and it would be failed as "interrupted".
+    // So it runs on the leader only, and SAP_STARTUP_STALE_MINUTES raises the limit (default 1, the single-backend behaviour; set it above the longest import, e.g. 30, when
+    // two backends run). The folder-run bookkeeping that follows it is not about one process, so it moves with it.
+    onSchedulerLeaderStartup('SAP import recovery', async () => {
+      const minutes = Math.max(1, parseInt(process.env.SAP_STARTUP_STALE_MINUTES || '1', 10) || 1);
+      const { failStaleSapImports } = await import('./sapImportRecovery.service');
+      await failStaleSapImports({ olderThanMinutes: minutes, reason: 'Import interrupted by a backend restart. Upload the file again.' });
+      const { closeRunsInterruptedByRestart } = await import('./sapFolderAutoImport.service');
+      await closeRunsInterruptedByRestart();
+    });
 
     if (String(process.env.SAP_AUTO_IMPORT_ENABLED || 'false').toLowerCase() !== 'true') {
       logger.info('SAP folder auto-import cron is disabled (SAP_AUTO_IMPORT_ENABLED is not true)');
@@ -137,9 +149,9 @@ export class SchedulerService {
     const schedule = process.env.SAP_AUTO_IMPORT_CRON || '0 6 * * *';
     cron.schedule(
       schedule,
-      async () => {
+      leaderOnly('SAP folder auto-import', async () => {
         await runSapFolderAutoImportJob();
-      },
+      }),
       { timezone: 'Asia/Jakarta' },
     );
     logger.info(`SAP folder auto-import cron scheduled: ${schedule} (Asia/Jakarta)`);
@@ -184,7 +196,7 @@ export class SchedulerService {
       const schedule = dhmSyncCron();
       cron.schedule(
         schedule,
-        async () => {
+        leaderOnly('DHM sync', async () => {
           await syncDhmVessels();
           await syncDhmMasters();
           // After the pull, so a master DHM changed meanwhile is already here when KLIP pushes its own copy again.
@@ -196,7 +208,7 @@ export class SchedulerService {
           await pushUnlinkedSapVessels().catch((error) =>
             logger.warn('DHM push of SAP-registered vessels failed', { error: error instanceof Error ? error.message : String(error) }),
           );
-        },
+        }),
         { timezone: 'Asia/Jakarta' },
       );
       logger.info(`DHM sync cron scheduled: ${schedule} (Asia/Jakarta)`);
@@ -222,9 +234,9 @@ export class SchedulerService {
       const schedule = jpsSweepCron();
       cron.schedule(
         schedule,
-        async () => {
+        leaderOnly('JPS sync', async () => {
           await runJpsSync('cron');
-        },
+        }),
         { timezone: 'Asia/Jakarta' },
       );
       logger.info(`JPS sync cron scheduled: ${schedule} (Asia/Jakarta)`);
@@ -319,9 +331,9 @@ export class SchedulerService {
       this.stopSchedule(importSchedule.id);
       
       // Create new cron task
-      const task = cron.schedule(importSchedule.schedule, async () => {
+      const task = cron.schedule(importSchedule.schedule, leaderOnly(importSchedule.name, async () => {
         await this.executeScheduledImport(importSchedule);
-      }, {
+      }), {
         scheduled: false,
         timezone: 'Asia/Jakarta' // JKT timezone
       });

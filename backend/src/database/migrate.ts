@@ -5,13 +5,14 @@ import logger from '../utils/logger';
 import { isTransientDbError, transientRetryDelayMs } from './transientDbError';
 
 import { MIGRATIONS_TABLE, applySqlFile, markApplied } from './applyMigration';
+import { withMigrationLock } from './migrationLock';
 
 const ensureMigrationsTable = async (): Promise<void> => {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS ${MIGRATIONS_TABLE} (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      filename VARCHAR(255) UNIQUE NOT NULL,
-      applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    filename VARCHAR(255) UNIQUE NOT NULL,
+    applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
   `);
 
@@ -74,23 +75,23 @@ const withDbReady = async <T>(fn: () => Promise<T>): Promise<T> => {
   for (;;) {
     attempt += 1;
     try {
-      return await fn();
+    return await fn();
     } catch (err: unknown) {
-      lastErr = err;
+    lastErr = err;
 
-      // Deterministic failures (bad SQL in a migration, constraint violations) must
-      // fail fast - retrying cannot help and only loads a struggling server.
-      if (!isTransientDbError(err)) break;
+    // Deterministic failures (bad SQL in a migration, constraint violations) must
+    // fail fast - retrying cannot help and only loads a struggling server.
+    if (!isTransientDbError(err)) break;
 
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) break;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
 
-      const delay = Math.min(transientRetryDelayMs(attempt), remaining);
-      logger.warn(
-        `DB not ready yet (attempt ${attempt}, ${Math.round(remaining / 1000)}s of budget left). Retrying in ${delay}ms...`,
-        { code: (err as { code?: unknown })?.code, message: (err as { message?: unknown })?.message },
-      );
-      await sleep(delay);
+    const delay = Math.min(transientRetryDelayMs(attempt), remaining);
+    logger.warn(
+      `DB not ready yet (attempt ${attempt}, ${Math.round(remaining / 1000)}s of budget left). Retrying in ${delay}ms...`,
+      { code: (err as { code?: unknown })?.code, message: (err as { message?: unknown })?.message },
+    );
+    await sleep(delay);
     }
   }
   throw lastErr;
@@ -99,7 +100,9 @@ const withDbReady = async <T>(fn: () => Promise<T>): Promise<T> => {
 const migrate = async () => {
   try {
     logger.info('Starting database migration...');
-
+    // HA: one node migrates at a time; a second node waits here, then finds nothing left to apply (see migrationLock.ts).
+    // The connection that holds the lock is retried like every other first contact with the database.
+    await withMigrationLock({ connect: () => withDbReady(() => pool.connect()) }, async () => {
     // Ensure pgcrypto exists early (needed by some migrations using gen_random_uuid())
     await withDbReady(() => pool.query(`CREATE EXTENSION IF NOT EXISTS "pgcrypto";`));
     await withDbReady(() => ensureMigrationsTable());
@@ -125,6 +128,7 @@ const migrate = async () => {
       if (applied.has(filename)) continue;
       await withDbReady(() => applySqlFile(path.join(migrationsDir, filename), filename));
     }
+    }, logger);
 
     logger.info('Database migration completed successfully!');
     process.exit(0);

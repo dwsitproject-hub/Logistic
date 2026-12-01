@@ -1,5 +1,6 @@
 import { query } from '../database/connection';
 import { invalidateRegisteredListCaches } from '../utils/listCacheRegistry';
+import { broadcastCacheInvalidation } from './cacheSync.service';
 import { AuthRequest } from '../middleware/auth';
 import { deriveShipmentStatus } from '../utils/shipmentStatus';
 import {
@@ -1127,7 +1128,8 @@ function evictMapIfNeeded(map: Map<string, { expiresAt: number }>, max: number):
   }
 }
 
-export function invalidateShipmentsListCache(options?: { refreshOilLoss?: boolean }): void {
+/** The in-memory part of the invalidation only: what THIS process holds. No database write, no signal to other nodes. */
+function clearShipmentsListMemoryCaches(): void {
   shipmentListCachesEpoch += 1;
   PAGE_CACHE.clear();
   // Hybrid list keeps its own cache (see listCacheRegistry) - clear it too, or an edit
@@ -1141,6 +1143,22 @@ export function invalidateShipmentsListCache(options?: { refreshOilLoss?: boolea
   STATUS_CARD_QTY_IN_FLIGHT.clear();
   OUTSTANDING_QTY_IN_FLIGHT.clear();
   ETC_NO_ATC_DUE_IN_FLIGHT.clear();
+}
+
+/**
+ * Another backend node took an edit and told us (cacheSync.service): clear and re-warm what THIS node holds. The snapshots and the pipeline summary are in the database, which
+ * the node that took the edit has already marked; this node must not repeat that, nor broadcast again.
+ */
+export function invalidateShipmentsListCachesFromPeer(): void {
+  clearShipmentsListMemoryCaches();
+  PAGE_KEEP_WARM.rewarmRecentlyUsed();
+  SUMMARY_KEEP_WARM.rewarmRecentlyUsed();
+}
+
+export function invalidateShipmentsListCache(options?: { refreshOilLoss?: boolean }): void {
+  clearShipmentsListMemoryCaches();
+  // HA: the other backend nodes hold their own copies of these caches.
+  broadcastCacheInvalidation('shipments');
   markPipelineDailySummaryStale(['shipment']).catch(() => {});
   // Oil Loss reads shipment quantities (sfal/sfbd/delivered/receive). Mark the snapshot
   // stale and rebuild it in the background; the page keeps serving the last snapshot.
