@@ -33,29 +33,52 @@ perm="$(stat -c '%a' "$SETTINGS" 2>/dev/null || echo '?')"
 val() { grep -E "^$1=" "$SETTINGS" | tail -1 | sed -E "s/^$1=//; s/[[:space:]]+#.*$//; s/^[\"']//; s/[\"']$//" ; }
 need() { [[ -n "$(val "$1")" ]] && ok "$1 is set" || fail "$1 is empty in $SETTINGS"; }
 
-echo "== required values"
-for k in KLIP_PILOT_SUBNET DB_HOST DB_NAME DB_USER DB_PASSWORD JWT_SECRET SESSION_SECRET INTEGRATION_SECRETS_KEY SMTP_HOST; do need "$k"; done
+if [[ "$ROLE" == "be" ]]; then
+  echo "== required values"
+  for k in KLIP_PILOT_SUBNET DB_HOST DB_NAME DB_USER DB_PASSWORD JWT_SECRET SESSION_SECRET INTEGRATION_SECRETS_KEY SMTP_HOST; do need "$k"; done
 
-echo "== nothing may point at production"
-dbname="$(val DB_NAME)"; dbhost="$(val DB_HOST)"
-[[ "$dbname" == *pilot* ]] && ok "database name contains 'pilot' ($dbname)" || fail "DB_NAME '$dbname' must contain 'pilot' (the pilot never uses a production database)"
-case "$dbhost" in
-  pgm-d9jn3khh0b3907w4*) fail "DB_HOST is the PRODUCTION RDS instance; the pilot database lives on the staging RDS" ;;
-  localhost|127.0.0.1|klip-postgres|postgres) fail "DB_HOST '$dbhost' is a local/co-located Postgres: the pilot uses the staging RDS" ;;
-  *) [[ -n "$dbhost" ]] && ok "DB_HOST is not the production instance ($dbhost)" ;;
-esac
-[[ "$(val KLIP_ENV)" == "prod" || "$(val KLIP_ENV)" == "production" ]] && fail "KLIP_ENV is prod" || ok "KLIP_ENV is not prod"
-[[ -n "$(val UPLOADS_REQUIRE_MARKER)" && "$(val UPLOADS_REQUIRE_MARKER)" != "false" ]] && fail "UPLOADS_REQUIRE_MARKER is on: that is the production-share check" || ok "upload marker check is off"
-smtp="$(val SMTP_HOST)"; [[ "$smtp" == "mailpit" || "$smtp" == "localhost" || "$smtp" == "127.0.0.1" ]] && ok "mail goes to the catcher ($smtp)" || fail "SMTP_HOST '$smtp' is not the Mailpit catcher: real people could receive pilot mail"
-for k in SAP_AUTO_IMPORT_ENABLED CLAIM_AUTO_IMPORT_ENABLED PO_CREATORS_AUTO_LOAD_ENABLED DHM_ENABLED JPS_ENABLED; do
-  [[ "$(val "$k" | tr 'A-Z' 'a-z')" == "true" ]] && fail "$k=true: an outside system or the production share would be touched" || ok "$k is off"
-done
-[[ -n "$(val OIDC_CLIENT_ID)" || -n "$(val OIDC_DISCOVERY_URL)" ]] && fail "OIDC_* is set: the Hub only knows production redirect URLs, keep SSO off in the pilot" || ok "SSO is off"
-[[ "$(val LOCAL_LOGIN_ENABLED | tr 'A-Z' 'a-z')" == "false" ]] && fail "LOCAL_LOGIN_ENABLED=false: nobody could sign in" || ok "local login is on"
-if grep -Eq 'synology' "$(dirname "$0")/docker-compose.ha.yml"; then
-  fail "docker-compose.ha.yml mentions a Synology mount (it must not)"
+  echo "== nothing may point at production"
+  dbname="$(val DB_NAME)"; dbhost="$(val DB_HOST)"
+  [[ "$dbname" == *pilot* ]] && ok "database name contains 'pilot' ($dbname)" || fail "DB_NAME '$dbname' must contain 'pilot' (the pilot never uses a production database)"
+  case "$dbhost" in
+    pgm-d9jn3khh0b3907w4*) fail "DB_HOST is the PRODUCTION RDS instance; the pilot database lives on the staging RDS" ;;
+    localhost|127.0.0.1|klip-postgres|postgres) fail "DB_HOST '$dbhost' is a local/co-located Postgres: the pilot uses the staging RDS" ;;
+    *) [[ -n "$dbhost" ]] && ok "DB_HOST is not the production instance ($dbhost)" ;;
+  esac
+  [[ "$(val KLIP_ENV)" == "prod" || "$(val KLIP_ENV)" == "production" ]] && fail "KLIP_ENV is prod" || ok "KLIP_ENV is not prod"
+  [[ -n "$(val UPLOADS_REQUIRE_MARKER)" && "$(val UPLOADS_REQUIRE_MARKER)" != "false" ]] && fail "UPLOADS_REQUIRE_MARKER is on: that is the production-share check" || ok "upload marker check is off"
+  smtp="$(val SMTP_HOST)"; [[ "$smtp" == "mailpit" || "$smtp" == "localhost" || "$smtp" == "127.0.0.1" ]] && ok "mail goes to the catcher ($smtp)" || fail "SMTP_HOST '$smtp' is not the Mailpit catcher: real people could receive pilot mail"
+  for k in SAP_AUTO_IMPORT_ENABLED CLAIM_AUTO_IMPORT_ENABLED PO_CREATORS_AUTO_LOAD_ENABLED DHM_ENABLED JPS_ENABLED; do
+    [[ "$(val "$k" | tr 'A-Z' 'a-z')" == "true" ]] && fail "$k=true: an outside system or the production share would be touched" || ok "$k is off"
+  done
+  [[ -n "$(val OIDC_CLIENT_ID)" || -n "$(val OIDC_DISCOVERY_URL)" ]] && fail "OIDC_* is set: the Hub only knows production redirect URLs, keep SSO off in the pilot" || ok "SSO is off"
+  [[ "$(val LOCAL_LOGIN_ENABLED | tr 'A-Z' 'a-z')" == "false" ]] && fail "LOCAL_LOGIN_ENABLED=false: nobody could sign in" || ok "local login is on"
+  if grep -Eq 'synology' "$(dirname "$0")/docker-compose.ha.yml"; then
+    fail "docker-compose.ha.yml mentions a Synology mount (it must not)"
+  else
+    ok "the compose file mounts no Synology share"
+  fi
+  src="$(val PILOT_UPLOADS_SOURCE)"
+  if [[ -z "$src" ]]; then
+    ok "uploads use a Docker volume"
+  else
+    [[ "$src" == /* ]] && ok "uploads bind a host folder ($src)" || fail "PILOT_UPLOADS_SOURCE '$src' must be an absolute path (or empty for a Docker volume)"
+    [[ "$src" == *pilot* ]] && ok "the upload folder name contains 'pilot'" || fail "PILOT_UPLOADS_SOURCE '$src' must contain 'pilot' (a folder made for the pilot, never the production one)"
+    case "$src" in /mnt/synology-apps/dev/klip|/mnt/synology-apps/dev/klip/*) fail "PILOT_UPLOADS_SOURCE is the PRODUCTION upload folder" ;; esac
+    if [[ -d "$src" ]]; then
+      if touch "$src/.pilot-preflight" 2>/dev/null; then rm -f "$src/.pilot-preflight"; ok "the upload folder is writable"; else fail "the upload folder $src is not writable"; fi
+    else
+      fail "the upload folder $src does not exist on this host (is the NAS folder mounted?)"
+    fi
+  fi
+  if [[ -d /mnt/synology-apps/dev/klip ]]; then fail "the PRODUCTION upload folder (/mnt/synology-apps/dev/klip) is visible on this host: a cloned app could write to it. Mount only the pilot folder."; fi
 else
-  ok "the compose file mounts no Synology share"
+  echo "== required values (frontend host)"
+  for k in KLIP_PILOT_SUBNET PILOT_FE_PORT; do need "$k"; done
+  [[ -n "$(val PILOT_BACKEND_A)" && -n "$(val PILOT_BACKEND_B)" ]] && ok "the nginx will reach the backends at $(val PILOT_BACKEND_A) and $(val PILOT_BACKEND_B)" || warn "PILOT_BACKEND_A/B are not set: the nginx expects the backends as containers on THIS host (single-host pilot)"
+  for bk in "$(val PILOT_BACKEND_A)" "$(val PILOT_BACKEND_B)"; do
+    case "$bk" in 172.28.80.51*|*kpndomain.com*|*energi-up.com*) fail "PILOT_BACKEND '$bk' is a PRODUCTION backend" ;; esac
+  done
 fi
 
 echo "== ports free on this server"
@@ -97,7 +120,7 @@ else
   fail "docker is not installed"
 fi
 if crontab -l 2>/dev/null | grep -Ev '^\s*(#|$)' | grep -q .; then warn "root crontab has active lines (cloned from Zone A?): crontab -l"; else ok "root crontab is empty"; fi
-if findmnt -rn /mnt/synology-apps >/dev/null 2>&1; then warn "/mnt/synology-apps is mounted on this host: the pilot does not use it, but a cloned app can write to the PRODUCTION share through it"; fi
+if findmnt -rn /mnt/synology-apps >/dev/null 2>&1; then warn "/mnt/synology-apps is mounted on this host: a cloned app can write to the NAS through it (the check above fails when the production folder is visible)"; fi
 
 echo "== reachability"
 if [[ "$ROLE" == "be" ]]; then
