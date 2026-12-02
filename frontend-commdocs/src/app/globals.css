@@ -30,7 +30,8 @@
 }
 * { box-sizing: border-box; }
 /* Laptop density, same as the KLIP app: sizes below are rem, so 90% here is what a 90% browser zoom gave. Hairlines (1px) and @media widths stay px. */
-html { font-size: 90%; }
+/* Two sizes smaller than the original 90% (Ryan's screen is 1920 px wide at 125% = 1536 CSS px, so it lands on this rule, not the 1600px one below). To go back, set it to 90%. */
+html { font-size: 78%; }
 /* Large screens (1600 CSS px and wider, e.g. a 1920x1080 monitor at 100%): two sizes smaller than the original 100%, so the body text is 12px like the SLO app (was 14px). The 1920x1200 laptop at 150% is 1280 wide and stays at 90%. To go back, set this to 100%. */
 @media (min-width: 1600px) { html { font-size: 86%; } }
 html, body { height: 100%; }
