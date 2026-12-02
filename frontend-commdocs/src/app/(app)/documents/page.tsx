@@ -520,10 +520,6 @@ export default function DocumentsPage() {
       </div>
 
       <section className="sumcards-wrap" aria-label="Documents uploaded per type">
-        <p className="hint">
-          Contracts with the document uploaded, out of all contracts in the selected date range. For Invoice + FP Down Payment and Payoff, out of the POs that
-          have a DP Date or a Payoff Date in SAP; for Shipment Docs, out of the POs that are shipments (sea), not trucking. Click a card to list them in the table below.
-        </p>
         <div className="sumcards">
           {DOCUMENT_TYPES.map((t) => {
             const c = summary?.[t]
