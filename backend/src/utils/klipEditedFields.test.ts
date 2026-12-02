@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  SHIPMENT_CHANGED_ONLY_PROVENANCE_COLUMNS,
   SHIPMENT_PROVENANCE_COLUMNS,
   TRUCKING_PROVENANCE_COLUMNS,
   VESSEL_LOADING_PORT_PROVENANCE_COLUMNS,
@@ -136,5 +137,18 @@ describe('fields SAP never supplies are not tracked', () => {
     expect(SHIPMENT_PROVENANCE_COLUMNS).toContain('actual_vessel_qty_receive');
     expect(SHIPMENT_PROVENANCE_COLUMNS).toContain('quantity_delivered');
     expect(TRUCKING_PROVENANCE_COLUMNS).toContain('loading_location');
+  });
+});
+
+describe('the discharge port is marked only when a save changes it', () => {
+  it('is a changed-only column: a save that merely re-submits the loaded port does not claim it as the user\'s', () => {
+    expect(SHIPMENT_CHANGED_ONLY_PROVENANCE_COLUMNS).toContain('port_of_discharge');
+    // still on the provenance list (it is marked when changed), but never recorded just because the column was written
+    expect(SHIPMENT_PROVENANCE_COLUMNS).toContain('port_of_discharge');
+  });
+
+  it('the statement records it only when the incoming value differs from the stored one', () => {
+    const sql = buildKlipEditedFieldsSetSql('$5', [{ column: 'port_of_discharge', placeholder: '$3::text' }]);
+    expect(sql).toContain("$3::text IS DISTINCT FROM port_of_discharge THEN ARRAY['port_of_discharge']");
   });
 });

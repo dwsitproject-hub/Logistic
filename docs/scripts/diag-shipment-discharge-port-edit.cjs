@@ -23,6 +23,7 @@ const line = (s = '') => console.log(s);
   const pool = dist('database/connection').default;
   const port = dist('utils/portDisplaySql');
 
+  const showAll = process.argv.includes('--all');
   const arg = process.argv.find((a) => a.startsWith('--sto='));
   const key = (arg ? arg.slice('--sto='.length) : '').trim();
   if (!key) {
@@ -33,7 +34,7 @@ const line = (s = '') => console.log(s);
   try {
     const rows = await pool.query(
       `SELECT s.id::text AS id, s.shipment_id, s.operation_id, c.contract_id AS contract_number, c.po_number, COALESCE(s.status, '') AS status,
-              s.port_of_discharge, mp.port AS master_port, s.klip_edited_fields, s.updated_at
+              s.port_of_discharge, mp.port AS master_port, s.klip_edited_fields, s.created_at, s.updated_at
          FROM shipments s
          JOIN contracts c ON c.id = s.contract_id
          LEFT JOIN master_loading_ports mp ON mp.id = s.discharge_master_port_id
@@ -53,7 +54,7 @@ const line = (s = '') => console.log(s);
       line(
         `  ${r.id.slice(0, 8)}  sto=${r.shipment_id || '-'} op=${r.operation_id || '-'} contract=${r.contract_number} po=${r.po_number || '-'} ${r.status}` +
           `\n      discharge text="${r.port_of_discharge ?? ''}"  -> Master Port: ${r.master_port ?? 'NONE'}  typed in KLIP: ${typed ? 'YES (port_of_discharge in klip_edited_fields)' : 'no'}` +
-          `  updated ${r.updated_at ? new Date(r.updated_at).toISOString().slice(0, 19) : '-'}Z`,
+          `  created ${r.created_at ? new Date(r.created_at).toISOString().slice(0, 19) : '-'}Z  updated ${r.updated_at ? new Date(r.updated_at).toISOString().slice(0, 19) : '-'}Z`,
       );
     }
     const ids = rows.rows.map((r) => r.id);
@@ -103,19 +104,35 @@ const line = (s = '') => console.log(s);
          FROM audit_logs a
          LEFT JOIN users u ON u.id = a.user_id
         WHERE a.entity_id::text = ANY($1::text[])
-          AND (a.before_data::text ILIKE '%discharge%' OR a.after_data::text ILIKE '%discharge%')
-        ORDER BY a.timestamp DESC
-        LIMIT 30`,
-      [ids],
+          AND ($2::boolean OR a.before_data::text ILIKE '%discharge%' OR a.after_data::text ILIKE '%discharge%')
+        ORDER BY CASE WHEN $2::boolean THEN a.timestamp END ASC, a.timestamp DESC
+        LIMIT 40`,
+      [ids, showAll],
     );
     line();
-    line(`== 4. audit trail that mentions a discharge field (${audit.rows.length}, newest first)`);
+    line(`== 4. audit trail ${showAll ? '(ALL entries, oldest first: the first one is how the shipment was created)' : 'that mentions a discharge field (newest first)'} (${audit.rows.length})`);
     for (const a of audit.rows) {
       const before = a.before_port ?? a.before_dp ?? '(not in the log)';
       const after = a.after_port ?? a.after_dp ?? '(not in the log)';
       line(`  ${new Date(a.timestamp).toISOString().slice(0, 19)}Z  ${a.who}  ${a.action} ${a.entity_type} ${a.entity_id.slice(0, 8)}:  "${before}"  ->  "${after}"`);
     }
     if (audit.rows.length === 0) line('  nothing: no audit entry records a discharge change for these rows (the value may come from an import or a script).');
+
+    // B2B: the origin PO's ending child (the real destination). The middle trading plant is the origin's own SAP port.
+    line();
+    line('== 5. B2B ending child of each PO (b2b_ending_child_snapshot)');
+    const pos = [...new Set(rows.rows.map((r) => r.po_number).filter(Boolean))];
+    if (pos.length === 0) line('  no PO');
+    for (const po of pos) {
+      const b = await pool.query(
+        `SELECT origin_po, plant_code, company_name, buyer, unload_location, discharge_port, refreshed_at FROM b2b_ending_child_snapshot WHERE origin_po = $1`,
+        [po],
+      );
+      if (b.rows.length === 0) line(`  PO ${po}: not a B2B origin (no row)`);
+      for (const x of b.rows) {
+        line(`  PO ${po}: child plant ${x.plant_code || '-'} / ${x.company_name || '-'}  buyer=${x.buyer || '-'}  unload="${x.unload_location || '-'}"  child discharge port="${x.discharge_port || '-'}"`);
+      }
+    }
   } finally {
     await pool.end();
   }
