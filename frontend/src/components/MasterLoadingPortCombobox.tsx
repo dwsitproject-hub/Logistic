@@ -95,7 +95,10 @@ export function MasterLoadingPortCombobox({
     const requestId = ++requestIdRef.current
     setLoading(true)
     try {
-      const res = await api.get('/master-loading-ports', { params: { search: q, limit: 20, excludeDeleted: true } })
+      // Without masterOnly the list also offers every loading-port text seen on shipments, legs and SAP rows ("PLANT EUP BONTANG"): fine for a Loading Port, wrong where only a real Master Port may be kept.
+      const res = await api.get('/master-loading-ports', {
+        params: { search: q, limit: 20, excludeDeleted: true, ...(strict ? { masterOnly: true } : {}) },
+      })
       if (requestId !== requestIdRef.current) return
       setOptions(res.data?.data?.items || [])
     } catch {
@@ -106,7 +109,7 @@ export function MasterLoadingPortCombobox({
       setLoading(false)
       setSearched(true)
     }
-  }, [])
+  }, [strict])
 
   const search = useCallback(
     (q: string, immediate = false) => {

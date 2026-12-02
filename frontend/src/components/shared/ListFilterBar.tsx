@@ -139,18 +139,6 @@ export function ListFilterBar({
           )
         )}
 
-        {anyActive ? (
-          <button
-            type="button"
-            onClick={onReset}
-            title="Reset filters"
-            aria-label="Reset filters"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800"
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </button>
-        ) : null}
-
         {hasMore ? (
           <button
             type="button"
@@ -167,6 +155,19 @@ export function ListFilterBar({
             <CountBadge value={behindLg} className="hidden lg:inline xl:hidden" />
             <CountBadge value={behindXl} className="hidden xl:inline 2xl:hidden" />
             <CountBadge value={behindWide} className="hidden 2xl:inline" />
+          </button>
+        ) : null}
+
+        {/* Reset sits right after More filters, before the icon buttons. */}
+        {anyActive ? (
+          <button
+            type="button"
+            onClick={onReset}
+            title="Reset filters"
+            aria-label="Reset filters"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+          >
+            <X className="h-4 w-4" aria-hidden />
           </button>
         ) : null}
 
