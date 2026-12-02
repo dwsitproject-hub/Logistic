@@ -30,8 +30,9 @@
 }
 * { box-sizing: border-box; }
 /* Laptop density, same as the KLIP app: sizes below are rem, so 90% here is what a 90% browser zoom gave. Hairlines (1px) and @media widths stay px. */
-html { font-size: 90%; }
-/* Large screens (1600 CSS px and wider, e.g. a 1920x1080 monitor at 100%) keep the original size; the 1920x1200 laptop at 150% is 1280 wide and stays dense. */
+/* Two sizes smaller than the original 90% (Ryan's screen is 1920 px wide at 125% = 1536 CSS px, so it lands on this rule, not the 1600px one below). To go back, set it to 90%. */
+html { font-size: 78%; }
+/* Large screens (1600 CSS px and wider, e.g. a 1920x1080 monitor at 100%) keep the original size; only the smaller screens above are made denser. */
 @media (min-width: 1600px) { html { font-size: 100%; } }
 html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 0.875rem/1.5 var(--font); }
@@ -154,7 +155,7 @@ a { color: inherit; }
 .sumcard:hover { box-shadow: var(--shadow); }
 .sumcard[aria-pressed='true'] { box-shadow: 0 0 0 0.1875rem var(--accent-2); border-style: solid; border-color: var(--accent); }
 .sumcard[aria-pressed='true']::before { background: var(--accent-ink); }
-.sc-l { font-weight: 600; font-size: 0.8125rem; line-height: 1.3; min-height: 2.6em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sc-l { font-weight: 600; font-size: 0.9688rem; line-height: 1.3; min-height: 2.6em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .sc-k { font-size: 0.6875rem; color: var(--ink-3); font-weight: 500; letter-spacing: 0.02em; }
 .sc-n { font-size: 1.0625rem; font-weight: 700; margin-top: 0.125rem; }
 .sc-p { font-size: 0.8125rem; font-weight: 600; }

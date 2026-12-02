@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { accessFor, homePath, navKeyForPath } from './access'
 import { fileNameFromDisposition, toQuery } from './api'
 import { auditGroupFilter, describeAudit } from './audit'
-import { canonicalType, documentKey, isB2bOrigin, slotsFor, typesDone, uploadProblem, versionsOf } from './documentTypes'
+import { allowsManyFiles, canonicalType, documentKey, isB2bOrigin, slotsFor, typesDone, uploadProblem, versionsOf } from './documentTypes'
 import { ddmmyy, ddmmyyyy, pageList, parseDdMmYyyy, pct, presetRange, priceCell } from './format'
 import { toCsv } from './files'
 import { ssoErrorMessage } from './sso'
@@ -190,5 +190,14 @@ describe('Hub SSO error codes on the login page', () => {
     expect(ssoErrorMessage('sso_not_configured')).toBe(ssoErrorMessage('sso_failed'))
     expect(ssoErrorMessage(null)).toBe('')
     expect(ssoErrorMessage('whatever')).toBe('')
+  })
+})
+
+describe('several files in one upload', () => {
+  it('every type takes several files except Contract, whose upload replaces the current one', () => {
+    expect(allowsManyFiles('contract')).toBe(false)
+    for (const t of ['draft_contract', 'addendum_contract', 'berita_acara', 'bea_cukai', 'sppb', 'sppd', 'delivery_order', 'invoice_fp_dp', 'invoice_fp_payoff', 'invoice_fp_full'] as const) {
+      expect(allowsManyFiles(t)).toBe(true)
+    }
   })
 })

@@ -8,6 +8,7 @@ import {
   DOCUMENT_LABELS,
   DOCUMENT_TYPES,
   acceptsImages,
+  allowsManyFiles,
   documentKey,
   isB2bOrigin,
   typeLabel,
@@ -66,6 +67,8 @@ export function DocumentDrawer({
   const [preview, setPreview] = useState<Preview | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [uploading, setUploading] = useState(false)
+  // A batch of files uploaded one after the other: which one is on its way.
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const [actionError, setActionError] = useState('')
   const [dragType, setDragType] = useState<DocumentType | 'drop' | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<DocumentFile | null>(null)
@@ -203,40 +206,70 @@ export function DocumentDrawer({
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose, uploading])
 
-  const upload = async (target: DocumentType, file: File) => {
-    if (uploading) return
-    const problem = uploadProblem(target, file)
-    if (problem) {
-      setType(target)
-      setActionError(problem)
+  /**
+   * Uploads one or several files to one document type, one after the other (the server files each as the next version of the type, and numbers the stored names
+   * from the files already there, so they must not run side by side). Every type takes several files except Contract, whose upload replaces the current one.
+   * A file the type does not accept is skipped and named; a failed upload stops the batch and says how far it got.
+   */
+  const upload = async (target: DocumentType, files: File[]) => {
+    if (uploading || files.length === 0) return
+    setType(target)
+    setShipmentView(false)
+    if (files.length > 1 && !allowsManyFiles(target)) {
+      setActionError(`${DOCUMENT_LABELS[target]} holds one file: an upload replaces the current one. Choose a single file.`)
+      return
+    }
+    const skipped: string[] = []
+    const accepted = files.filter((f) => {
+      const problem = uploadProblem(target, f)
+      if (problem) skipped.push(files.length === 1 ? problem : `${f.name}: ${problem}`)
+      return !problem
+    })
+    if (accepted.length === 0) {
+      setActionError(skipped.join(' '))
       return
     }
     setUploading(true)
     setActionError('')
-    setShipmentView(false)
-    setType(target)
+    let done = 0
+    let failure = ''
     try {
-      // Field order matters: the backend picks the folder and the file-type rule from the fields that arrive BEFORE the file.
-      const form = new FormData()
-      form.append('contract_ext_no', row.contract_ext_no)
-      form.append('document_type', target)
-      form.append('po_number', key)
-      form.append('buyer_name', row.buyer || row.supplier || '')
-      form.append('contract_date', row.contract_date || '')
-      form.append('file', file)
-      const res = await apiJson<{ file_name: string; file_id?: string }>('/commercial-documents/upload', { method: 'POST', body: form })
-      toast(`${DOCUMENT_LABELS[target]} uploaded · ${res.data?.file_name || file.name}`)
-      if (res.data?.file_id) {
-        justUploaded.current.set(res.data.file_id, file)
-        // A drawer open for a long session must not keep every file: only the latest few.
-        while (justUploaded.current.size > 5) justUploaded.current.delete(justUploaded.current.keys().next().value as string)
+      for (const file of accepted) {
+        setProgress({ done, total: accepted.length })
+        try {
+          // Field order matters: the backend picks the folder and the file-type rule from the fields that arrive BEFORE the file.
+          const form = new FormData()
+          form.append('contract_ext_no', row.contract_ext_no)
+          form.append('document_type', target)
+          form.append('po_number', key)
+          form.append('buyer_name', row.buyer || row.supplier || '')
+          form.append('contract_date', row.contract_date || '')
+          form.append('file', file)
+          const res = await apiJson<{ file_name: string; file_id?: string }>('/commercial-documents/upload', { method: 'POST', body: form })
+          done += 1
+          if (accepted.length === 1) toast(`${DOCUMENT_LABELS[target]} uploaded · ${res.data?.file_name || file.name}`)
+          if (res.data?.file_id) {
+            justUploaded.current.set(res.data.file_id, file)
+            // A drawer open for a long session must not keep every file: only the latest few.
+            while (justUploaded.current.size > 5) justUploaded.current.delete(justUploaded.current.keys().next().value as string)
+          }
+        } catch (err) {
+          failure = `${file.name}: ${errorMessage(err, 'Upload failed. Please try again.')}`
+          break
+        }
       }
+      if (accepted.length > 1 && done > 0) toast(`${DOCUMENT_LABELS[target]} · ${done} of ${accepted.length} files uploaded`)
+      const notes = [...(failure ? [accepted.length === 1 ? failure.slice(failure.indexOf(': ') + 2) : failure] : []), ...(accepted.length > 1 ? skipped : [])]
+      if (accepted.length > 1 && failure) notes.push(`${accepted.length - done} file(s) not uploaded.`)
+      if (skipped.length && accepted.length === 1 && files.length > 1) notes.push(...skipped)
+      setActionError(notes.join(' '))
       // The upload is done: the spinner stops here. The file list and the table behind the drawer refresh without holding the person up.
-      onChanged()
-      void load()
-    } catch (err) {
-      setActionError(errorMessage(err, 'Upload failed. Please try again.'))
+      if (done > 0) {
+        onChanged()
+        void load()
+      }
     } finally {
+      setProgress(null)
       setUploading(false)
     }
   }
@@ -278,8 +311,8 @@ export function DocumentDrawer({
   const onDrop = (e: DragEvent, target: DocumentType) => {
     e.preventDefault()
     setDragType(null)
-    const file = e.dataTransfer.files?.[0]
-    if (file && canUpload(target)) void upload(target, file)
+    const files = Array.from(e.dataTransfer.files ?? [])
+    if (files.length && canUpload(target)) void upload(target, files)
   }
 
   const uploaderOf = (file: DocumentFile) =>
@@ -605,21 +638,22 @@ export function DocumentDrawer({
                     onDrop={(e) => onDrop(e, type)}
                   >
                     <Upload aria-hidden />
-                    <b>{uploading ? 'Uploading…' : current ? 'Upload a new version' : `Upload ${DOCUMENT_LABELS[type]}`}</b>
+                    <b>{uploading ? (progress && progress.total > 1 ? `Uploading ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…` : 'Uploading…') : current ? 'Upload a new version' : `Upload ${DOCUMENT_LABELS[type]}`}</b>
                     <span className="hint">
-                      Drag a {acceptsImages(type) ? 'PDF or image' : 'PDF'} here or click to choose · max 15 MB
+                      Drag {allowsManyFiles(type) ? 'one or more' : 'a'} {acceptsImages(type) ? 'PDF or image' : 'PDF'} {allowsManyFiles(type) ? 'files' : 'file'} here or click to choose · max 15 MB each
                       {type === 'contract' && current ? ' · replaces the current contract' : ''}
                     </span>
                     <input
                       ref={fileInput}
                       className="sr"
                       type="file"
+                      multiple={allowsManyFiles(type)}
                       disabled={uploading}
                       accept={acceptsImages(type) ? 'application/pdf,image/png,image/jpeg,image/webp' : 'application/pdf'}
                       onChange={(e) => {
-                        const f = e.target.files?.[0]
+                        const picked = Array.from(e.target.files ?? [])
                         e.target.value = ''
-                        if (f) void upload(type, f)
+                        if (picked.length) void upload(type, picked)
                       }}
                     />
                   </label>

@@ -42,9 +42,7 @@ export const COLUMNS: Column[] = [
     visibleByDefault: true,
     sortKey: 'contract_ext_no',
     cell: (r) => (
-      <span className="mono" style={{ fontSize: 12 }}>
-        {r.contract_ext_no}
-      </span>
+      <span className="mono">{r.contract_ext_no}</span>
     ),
     csv: (r) => r.contract_ext_no,
   },

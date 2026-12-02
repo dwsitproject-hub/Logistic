@@ -88,6 +88,11 @@ export function acceptsImages(type: DocumentType): boolean {
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 
 /** Client-side check before uploading, so the user is told at once. The server checks again. */
+/** Every type takes several files (each one is the next version of the type) except Contract: its upload replaces the current contract (backend replacePreviousContractFiles). */
+export function allowsManyFiles(type: DocumentType): boolean {
+  return type !== 'contract'
+}
+
 export function uploadProblem(type: DocumentType, file: { name: string; type: string; size: number }): string | null {
   if (file.size > MAX_UPLOAD_BYTES) return 'The file is larger than 15 MB.'
   const name = file.name.toLowerCase()
