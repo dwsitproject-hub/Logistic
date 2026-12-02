@@ -3225,7 +3225,8 @@ export const updateShipment = async (req: AuthRequest, res: Response) => {
     const changedOnlyPairs: Array<{ column: string; placeholder: string }> = [];
     // The discharge port too: the modal submits the port it loaded on every save, so only a save that puts a DIFFERENT port there marks it as the user's.
     if (updateData.port_of_discharge) {
-      updateFields.push(`port_of_discharge = $${paramIndex}`);
+      // The cast must be the same in both places: the column is varchar, and `port_of_discharge = $n` next to `$n::text` makes Postgres refuse the statement ("inconsistent types deduced for parameter").
+      updateFields.push(`port_of_discharge = $${paramIndex}::text`);
       changedOnlyPairs.push({ column: 'port_of_discharge', placeholder: `$${paramIndex}::text` });
       updateValues.push(updateData.port_of_discharge);
       paramIndex++;
