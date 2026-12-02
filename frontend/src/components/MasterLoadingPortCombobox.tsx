@@ -17,6 +17,11 @@ interface Props {
   placeholder?: string
   className?: string
   disabled?: boolean
+  /**
+   * Only a Master Port picked from the list is ever reported through onChange: typing just searches, and leaving the box without picking puts the current value back.
+   * For fields where free text would be a mistake (the Discharge Port of Edit Shipment: a plant name is not a port).
+   */
+  strict?: boolean
 }
 
 export function MasterLoadingPortCombobox({
@@ -25,6 +30,7 @@ export function MasterLoadingPortCombobox({
   placeholder = 'Search Master Port...',
   className,
   disabled,
+  strict = false,
 }: Props) {
   const [query, setQuery] = useState(value)
   const [options, setOptions] = useState<LoadingPortOption[]>([])
@@ -43,7 +49,9 @@ export function MasterLoadingPortCombobox({
     setMounted(true)
   }, [])
 
+  const valueRef = useRef(value)
   useEffect(() => {
+    valueRef.current = value
     setQuery(value)
   }, [value])
 
@@ -76,10 +84,12 @@ export function MasterLoadingPortCombobox({
       if (containerRef.current?.contains(target)) return
       if (dropdownRef.current?.contains(target)) return
       setOpen(false)
+      // strict: whatever was typed but not picked is dropped, so the box always shows the value that will be saved
+      if (strict) setQuery(valueRef.current)
     }
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
-  }, [])
+  }, [strict])
 
   const fetchOptions = useCallback(async (q: string) => {
     const requestId = ++requestIdRef.current
@@ -115,7 +125,7 @@ export function MasterLoadingPortCombobox({
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const q = e.target.value
     setQuery(q)
-    onChange(q)
+    if (!strict) onChange(q)
     setOpen(true)
     setSearched(false)
     search(q)

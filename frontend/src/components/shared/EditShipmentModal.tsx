@@ -107,6 +107,7 @@ import {
 } from '@/components/shipments/VesselPortsQuantitiesTable'
 import type { AddNewShipmentSubmitPayload, ShipmentEditContextData, ShipmentPoOption } from '@/components/shared/addNewShipmentTypes'
 import { attachPurchaseOrderToShipment, OPERATION_ALREADY_COMPLETED, revertPurchaseOrderFromShipment } from '@/components/shared/addNewShipmentTypes'
+import { MasterLoadingPortCombobox } from '@/components/MasterLoadingPortCombobox'
 import { ShipmentPoSearchCombobox } from '@/components/shared/ShipmentPoSearchCombobox'
 import {
   ContractDetailModal,
@@ -1061,6 +1062,9 @@ export function EditShipmentModal({
 
   const isCancelledShipment = normalizeShipmentStatusKey(shipmentStatus) === 'CANCELLED'
   const canModifyCoreSections = canEditShipment && !readOnly
+  // The Discharge Port stays editable until the shipment is COMPLETED (Ryan, 2026-12-01); the status is the one the page shows.
+  const canEditDischargePort =
+    canModifyCoreSections && normalizeShipmentStatusKey(displayedShipmentStatus ?? shipmentStatus) !== 'COMPLETED'
   const canEditAtaQuality =
     canEditShipment &&
     (!readOnly || enableAtaQualityEditInView) &&
@@ -2689,6 +2693,17 @@ export function EditShipmentModal({
                   )}
                   format="text"
                   textDisplay={drawDischargePort}
+                  editing={canEditDischargePort}
+                  editControl={
+                    // A Master Port picked from the list, never free text: a plant name typed here is not a port (STO 1006021152 held "TSB TRADING PLANT 1").
+                    <MasterLoadingPortCombobox
+                      strict
+                      value={drawDischargePort(dischargePort)}
+                      onChange={setDischargePort}
+                      placeholder="Search Master Port..."
+                      className="h-9 text-sm"
+                    />
+                  }
                 />
               </div>
 

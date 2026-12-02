@@ -107,8 +107,12 @@ export function buildKlipEditedFieldsSetSql(
  * Columns of `shipments` recorded only when a save CHANGES them. The Edit Shipment modal submits sfal_qty / sfbd_qty on every save, whatever the user touched, so
  * recording whatever was submitted would mark a figure SAP filled as the user's the first time anyone saved an unrelated edit (an ETA, say) - and SAP would
  * never fill it again. A figure the user cleared is a change (NULL differs from a value) and stays marked.
+ *
+ * port_of_discharge is the same case: the modal submits the port it LOADED on every save, so an ETA edit alone used to mark the discharge port as typed by the user - on
+ * STO 1006021152 'TSB TRADING PLANT 1' was frozen that way by five saves of one user who never touched the field, and SAP's PORT BONTANG could no longer replace it. Now it is
+ * marked only when a save puts a DIFFERENT port there.
  */
-export const SHIPMENT_CHANGED_ONLY_PROVENANCE_COLUMNS = ['sfal_qty', 'sfbd_qty'] as const;
+export const SHIPMENT_CHANGED_ONLY_PROVENANCE_COLUMNS = ['sfal_qty', 'sfbd_qty', 'port_of_discharge'] as const;
 
 /**
  * The columns to record for this save, from the fields the request actually supplied.

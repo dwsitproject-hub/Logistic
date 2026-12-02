@@ -3181,12 +3181,6 @@ export const updateShipment = async (req: AuthRequest, res: Response) => {
       paramIndex++;
     }
 
-    if (updateData.port_of_discharge) {
-      updateFields.push(`port_of_discharge = $${paramIndex}`);
-      updateValues.push(updateData.port_of_discharge);
-      paramIndex++;
-    }
-
     if (updateData.shipment_date) {
       updateFields.push(`shipment_date = $${paramIndex}::date`);
       updateValues.push(updateData.shipment_date);
@@ -3229,6 +3223,14 @@ export const updateShipment = async (req: AuthRequest, res: Response) => {
 
     // SFAL / SFBD are marked as the user's only when this save CHANGES them (see SHIPMENT_CHANGED_ONLY_PROVENANCE_COLUMNS): the modal submits both on every save.
     const changedOnlyPairs: Array<{ column: string; placeholder: string }> = [];
+    // The discharge port too: the modal submits the port it loaded on every save, so only a save that puts a DIFFERENT port there marks it as the user's.
+    if (updateData.port_of_discharge) {
+      updateFields.push(`port_of_discharge = $${paramIndex}`);
+      changedOnlyPairs.push({ column: 'port_of_discharge', placeholder: `$${paramIndex}::text` });
+      updateValues.push(updateData.port_of_discharge);
+      paramIndex++;
+    }
+
     if (updateData.sfal_qty !== undefined) {
       updateFields.push(`sfal_qty = $${paramIndex}::numeric`);
       changedOnlyPairs.push({ column: 'sfal_qty', placeholder: `$${paramIndex}::numeric` });
