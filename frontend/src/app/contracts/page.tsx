@@ -3978,7 +3978,8 @@ function ContractsPageContent() {
             type="file"
             accept={CARGO_READINESS_UPLOAD_ACCEPT}
             onChange={handleCargoReadinessUpload}
-            className="hidden"
+            // The hidden ATTRIBUTE, not the class: space-y-6 skips :not([hidden]) siblings only, so a class-hidden input still pushed the first card 24px down from the page header.
+            hidden
           />
         )}
 

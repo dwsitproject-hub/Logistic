@@ -2002,7 +2002,8 @@ export default function OilLossPage() {
     <Layout>
       <StitchFields>
       <div className="space-y-6">
-        <div className="space-y-3">
+        {/* 24px between the filter bar and the summary cards, as on the other pages (the header filters are a portal and take no room here). */}
+        <div className="space-y-6">
           <HeaderFilterSlot>
             <PerformanceHeaderFilters
               period={globalPeriod}
