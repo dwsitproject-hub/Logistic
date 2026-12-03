@@ -7,7 +7,7 @@ import { FileCheck } from 'lucide-react'
 export default function AuditPage() {
   return (
     <Layout>
-      <div className="space-y-6">
+      <div className="space-y-4 min-[1600px]:space-y-6">
         <Card>
           <CardHeader>
             <CardTitle>Activity Log</CardTitle>

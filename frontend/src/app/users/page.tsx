@@ -316,7 +316,7 @@ export default function UsersPage() {
 
   return (
     <Layout>
-      <div className="space-y-6">
+      <div className="space-y-4 min-[1600px]:space-y-6">
         {/* Alerts */}
         {error && (
           <Alert variant="destructive">

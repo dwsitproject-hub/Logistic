@@ -3970,7 +3970,7 @@ function ContractsPageContent() {
   return (
     <Layout>
       <StitchFields>
-      <div className="space-y-6">
+      <div className="space-y-4 min-[1600px]:space-y-6">
         {/* The cargo readiness file input; its Template / Upload icon buttons sit in the filter row below. */}
         {!isContractPerformance && (
           <input

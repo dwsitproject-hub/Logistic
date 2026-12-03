@@ -106,9 +106,18 @@ export function compactTableColumnTrackPx(px: number): string {
 
 /** Parse minmax track or return fixed px for <col style={{ width }}>. */
 export function compactTableColWidthCss(trackOrPx: string | number): string {
-  if (typeof trackOrPx === 'number') return `${trackOrPx}px`
+  if (typeof trackOrPx === 'number') return pxToRem(trackOrPx)
   const parsed = parseCompactTableTrackPx(trackOrPx)
-  return parsed != null ? `${parsed}px` : trackOrPx
+  return parsed != null ? pxToRem(parsed) : trackOrPx
+}
+
+/**
+ * Column widths follow the root font size (16px = 1rem), so a laptop at 78% gets columns 22% narrower, in step with its
+ * text, and a large screen at 100% gets exactly the old px widths. In px the columns stayed full width while the text
+ * shrank, which read as wide gaps between columns.
+ */
+function pxToRem(px: number): string {
+  return `${Math.round((px / 16) * 10000) / 10000}rem`
 }
 
 export type CompactTableColumnWidthInput = {

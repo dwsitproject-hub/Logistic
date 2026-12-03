@@ -295,7 +295,7 @@ export default function MasterProductConfigurationPage() {
   return (
     <Layout>
       <StitchFields>
-        <div className="space-y-6">
+        <div className="space-y-4 min-[1600px]:space-y-6">
           {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">{error}</div>}
           {success && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">{success}</div>}
 

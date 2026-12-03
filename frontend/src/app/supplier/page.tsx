@@ -371,7 +371,7 @@ export default function SupplierPage() {
   return (
     <Layout>
       <StitchFields>
-      <div className="space-y-6">
+      <div className="space-y-4 min-[1600px]:space-y-6">
         {error && <div className="text-red-600 text-sm">{error}</div>}
         {success && <div className="text-green-600 text-sm">{success}</div>}
 
