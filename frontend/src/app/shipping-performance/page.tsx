@@ -2494,7 +2494,7 @@ function ShippingPerformancePageContent() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 min-[1600px]:space-y-6">
         {/* Header + Source / Product scope toggles (client-side only) */}
         <HeaderFilterSlot>
           <PerformanceHeaderFilters
