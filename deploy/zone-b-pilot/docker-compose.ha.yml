@@ -60,14 +60,14 @@ services:
     ports:
       - "${PILOT_BE_BIND:-127.0.0.1}:${PILOT_BE2_PORT:-15052}:5001"
 
-  # Every mail the pilot sends lands here and nowhere else. Web UI on this host only: ssh -L 8025:127.0.0.1:8025 <host>
+  # Every mail the pilot sends lands here and nowhere else. Web UI on this host only: ssh -L ${PILOT_MAILPIT_PORT:-18025}:127.0.0.1:${PILOT_MAILPIT_PORT:-18025} <host>
   mailpit:
     image: axllent/mailpit:v1.21
     container_name: klip-pilot-mailpit
     networks:
       - klip-pilot
     ports:
-      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:${PILOT_MAILPIT_PORT:-18025}:8025"
     restart: unless-stopped
 
   frontend:

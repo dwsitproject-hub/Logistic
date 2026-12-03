@@ -24,7 +24,7 @@ Pilot terisolasi sesuai Guideline v4 (bagian "Zone B pilot recipe"). Hasilnya: b
 | Ekstensi `pgcrypto`, `uuid-ossp`, `pg_trgm` di `klip_pilot` (migrasi memakainya; pengguna biasa sering tidak boleh membuatnya): dibuat akun privileged sekali | infra / DMS | langkah 3 |
 | Host backend Zone B (172.28.96.51) masuk whitelist RDS staging **dan** RDS produksi (dibaca sekali untuk salinan) | infra | langkah 3 |
 | Akun produksi yang boleh membaca (`pg_dump`); kata sandinya diketik di prompt, tidak disimpan | Ryan | langkah 3 |
-| Subnet /24 untuk jaringan pilot dan port (`15051`, `15052`, `8083`, `8025`) tercatat di register | infra | langkah 1 |
+| Subnet /24 untuk jaringan pilot dan port (`15051`, `15052`, `8083`, `18025`) tercatat di register | infra | langkah 1 |
 | Folder NAS khusus pilot (mis. `APPs/dev/klip-pilot`), dimount di host backend; kosong = volume Docker | infra | langkah 1 |
 | 172.28.96.50 -> 172.28.96.51:15051-15052 (security group); kantor/VPN -> 172.28.96.50:8083 | infra | langkah 4 |
 | Zone B bisa menarik image (SNAT sudah dibuat 30 Nov) dan menjangkau github.com | infra | langkah 4 |
@@ -48,7 +48,7 @@ Salinan tetap berisi **data produksi** (kontrak, pengguna, kata sandi ter-hash):
    node docs/scripts/ha-check.cjs --fe=http://127.0.0.1:8083 --be1=http://127.0.0.1:15051 --be2=http://127.0.0.1:15052 --email=<pengguna> --password=<kata sandi>
    node docs/scripts/ha-check.cjs --fe=http://127.0.0.1:8083 --failover=80      # lalu: docker stop klip-pilot-be-1
    ```
-7. Dengan tangan: simpan sesuatu lewat satu node dan baca lewat node lain; Mailpit (`ssh -L 8025:127.0.0.1:8025 <host>`) harus menunjukkan email pengingat ETA **satu kali**; matikan koneksi database aplikasi dan permintaan berikutnya tetap harus berhasil (`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = '<DB_USER>'`).
+7. Dengan tangan: simpan sesuatu lewat satu node dan baca lewat node lain; Mailpit (`ssh -L 18025:127.0.0.1:18025 <host>`) harus menunjukkan email pengingat ETA **satu kali**; matikan koneksi database aplikasi dan permintaan berikutnya tetap harus berhasil (`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = '<DB_USER>'`).
 8. Tulis hasilnya (pola tulisan pilot PM) dan kirim ke HA lead.
 9. Bersihkan: hapus database pilot, kontainer `klip-pilot-*`, volume `klip_pilot_uploads`, `/opt/klip-pilot/` dan `/opt/klip-pilot-src`.
 
