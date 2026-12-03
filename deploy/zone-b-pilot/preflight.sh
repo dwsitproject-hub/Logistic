@@ -71,7 +71,15 @@ if [[ "$ROLE" == "be" ]]; then
       fail "the upload folder $src does not exist on this host (is the NAS folder mounted?)"
     fi
   fi
-  if [[ -d /mnt/synology-apps/dev/klip ]]; then fail "the PRODUCTION upload folder (/mnt/synology-apps/dev/klip) is visible on this host: a cloned app could write to it. Mount only the pilot folder."; fi
+  if [[ -d /mnt/synology-apps/dev/klip ]]; then
+    # The Zone B hosts are clones of Zone A: the whole APPs share is mounted at /mnt/synology-apps, so the production folder IS visible. The pilot itself never mounts it (the
+    # compose file mounts PILOT_UPLOADS_SOURCE or a Docker volume only, checked above), so this is a conscious decision, not a blocker, once the person running the pilot has said so.
+    if [[ "${PILOT_ACK_PROD_SHARE_VISIBLE:-}" == "1" ]]; then
+      warn "the PRODUCTION upload folder (/mnt/synology-apps/dev/klip) is visible on this host; acknowledged (PILOT_ACK_PROD_SHARE_VISIBLE=1). The pilot mounts only its own folder; keep every cloned app on this host stopped."
+    else
+      fail "the PRODUCTION upload folder (/mnt/synology-apps/dev/klip) is visible on this host: a cloned app could write to it. Best: Infra unmounts /mnt/synology-apps here. If you accept it because the pilot mounts only its own folder and the cloned apps stay stopped, run again with PILOT_ACK_PROD_SHARE_VISIBLE=1."
+    fi
+  fi
 else
   echo "== required values (frontend host)"
   for k in KLIP_PILOT_SUBNET PILOT_FE_PORT; do need "$k"; done
@@ -114,7 +122,7 @@ if command -v docker >/dev/null 2>&1; then
   fi
   if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -Eq '^klip-backend$'; then
     state="$(docker inspect -f '{{.State.Status}} restart={{.HostConfig.RestartPolicy.Name}}' klip-backend 2>/dev/null)"
-    [[ "$state" == exited*restart=no ]] && ok "the cloned klip-backend is stopped and will not restart ($state)" || fail "the cloned production klip-backend exists and is '$state': stop it (docker update --restart=no klip-backend && docker stop klip-backend)"
+    [[ "$state" == exited*restart=no ]] && ok "the cloned klip-backend is stopped and will not restart ($state)" || fail "a container named klip-backend exists and is '$state' (the Zone A clone, or the earlier SIT-database node of runbook phase 1): stop it so only the pilot runs here (docker update --restart=no klip-backend && docker stop klip-backend)"
   fi
 else
   fail "docker is not installed"
@@ -127,6 +135,20 @@ if [[ "$ROLE" == "be" ]]; then
   host="$(val DB_HOST)"; port="$(val DB_PORT)"; port="${port:-5432}"
   if [[ -n "$host" ]] && timeout 4 bash -c "</dev/tcp/$host/$port" 2>/dev/null; then ok "database $host:$port answers"; else fail "database $host:$port does not answer"; fi
   if timeout 5 bash -c '</dev/tcp/registry-1.docker.io/443' 2>/dev/null; then ok "Internet (image pulls) reachable"; else warn "cannot reach registry-1.docker.io:443 (no SNAT for the Zone B vSwitch?)"; fi
+
+  # The settings an ADMIN saved in production's Integrations menu live in the database and override pilot.env: a copy that still has them would call DHM/JPS/KMAPS despite DHM_ENABLED=false.
+  echo "== the database copy carries no integration settings of production"
+  # shellcheck source=_pg.sh
+  . "$(dirname "$0")/_pg.sh"
+  if [[ -n "$host" ]] && timeout 4 bash -c "</dev/tcp/$host/$port" 2>/dev/null; then
+    left="$(PGPASSWORD="$(val DB_PASSWORD)" pg_tool psql -h "$host" -p "$port" -U "$(val DB_USER)" -d "$(val DB_NAME)" -Atc "SELECT CASE WHEN to_regclass('public.integration_settings') IS NULL THEN 'none' ELSE (SELECT count(*)::text FROM integration_settings) END" 2>/dev/null || echo ERR)"
+    case "$left" in
+      none) ok "the pilot database has no integration_settings table yet (not copied yet: run copy-db.sh, it clears them)" ;;
+      0)    ok "integration_settings is empty: every integration reads pilot.env (off)" ;;
+      ERR)  warn "could not query the pilot database for integration_settings (no psql and no docker, or wrong credentials): check by hand, or run: bash copy-db.sh --neutralise-only" ;;
+      *)    fail "integration_settings has $left row(s) copied from production: they override pilot.env (DHM/JPS/KMAPS/EMAIL). Run: bash copy-db.sh --neutralise-only" ;;
+    esac
+  fi
 fi
 
 echo

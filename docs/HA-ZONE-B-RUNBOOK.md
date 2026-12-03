@@ -4,7 +4,52 @@ Dibuat 2026-12-03. Keputusan Ryan: **Zone B langsung memakai RDS Apsara yang sam
 
 Tanda: **[kode]** terbukti dari kode, **[skrip]** dari skrip deploy yang ada, **[konfirmasi]** harus dijawab infra atau Ryan, **[belum teruji]** belum pernah dijalankan dengan Postgres sungguhan.
 
-## 0a. Pembaruan 2026-12-03 (Ryan): uji Zone B dulu ke database SIT
+## 0b. Pembaruan 2026-12-03 (sore): lingkungan uji = pilot salinan produksi, bukan SIT
+
+**Informasi dari admin infra (disampaikan Ryan):** uji tidak memakai SIT, tetapi **salinan produksi Zona A**, sehingga perlu **satu lingkungan lagi**. Itu persis "Zone B pilot recipe" Guideline v4, dan kitnya sudah ada di `deploy/zone-b-pilot/` (README di sana berisi langkah dan daftar "siapa menyediakan apa"). **Bagian 0a di bawah digantikan untuk Fase 2 sampai 5**; Fase 1 terhadap SIT tetap sah sebagai bukti dua node (lihat 0a, tidak diulang).
+
+**Asumsi yang perlu dikonfirmasi [konfirmasi]:** "pindah ke Zone A" saya baca sebagai *sumber data* (salinan Zona A), sedangkan host uji tetap `172.28.96.50` (frontend) dan `172.28.96.51` (backend). Bila admin sebenarnya menyiapkan **host baru di Zona A**, hanya alamat di `pilot.env` (`PILOT_BE_BIND`, `PILOT_BACKEND_A/B`, `FRONTEND_URL`) dan jalur jaringan yang berubah; skripnya sama. Yang perlu dijawab admin: (1) apakah salinan produksi **sudah dibuat** (di instance mana, nama database) atau kita yang membuatnya dengan `copy-db.sh`; (2) host uji yang mana.
+
+**Yang berubah dibanding 0a:**
+
+| | 0a (SIT) | 0b (pilot) |
+|---|---|---|
+| Database | `klip_db` milik SIT, dipakai bersama SIT | `klip_pilot` sendiri di RDS staging, hasil salinan produksi; SIT tidak disentuh |
+| Node | backend SIT + backend Zone B | dua backend pilot (`klip-pilot-be-1/2`) di host `172.28.96.51`, FE + nginx di `172.28.96.50` |
+| Pengaturan | `.env` SIT disalin ke `/opt/klip` | `/opt/klip-pilot/pilot.env` dengan rahasia baru; `/opt/klip` tidak dipakai |
+| Surat, SSO, integrasi, impor SAP | ikut SIT | semua mati; surat ke Mailpit; login dengan kata sandi lokal |
+| Uploads | volume Docker SIT (tidak bisa dibagi) | volume Docker pilot atau satu folder NAS khusus pilot, dibagi kedua backend |
+| Frontend ke SIT backend | tidak terjangkau (port 5001 diblokir) | tidak diperlukan: nginx pilot menyebar `/api` dan `/auth` ke kedua backend pilot |
+
+**Tindakan:**
+- **Batalkan** langkah "pasang `.env` SIT di host frontend Zone B dan deploy frontend". Frontend pilot dibangun oleh `release.sh fe ha` dengan `BACKEND_INTERNAL_URL` kosong dan nginx sebagai pembagi. `zone-b-nginx-test-vhost.sh` tidak dipakai lagi (tetap di repo).
+- **Hentikan node Fase 1** sebelum pilot: `docker update --restart=no klip-backend && docker stop klip-backend` di `172.28.96.51`. Preflight pilot menolaknya selama masih hidup. Berkas `.env` SIT di `/opt/klip` dan `*.prod-clone` dibiarkan; tidak ada yang dipulihkan.
+- `docs/HA-ZONE-B-ENV-GUIDE.md` dan `zone-b-install-sit-env.sh` hanya untuk Fase 1 (sudah dijalankan). Tidak ada yang perlu dijalankan lagi darinya.
+
+**Temuan dari kode yang mengubah kit (tidak terlihat dari dokumen PM):**
+1. Pengaturan integrasi yang disimpan ADMIN ada di tabel `integration_settings` dan **menimpa `.env`** [kode: `integrations/settingsStore.ts`, `replaceIntegrationOverrides`]. Salinan produksi membawa `DHM_ENABLED`, `DHM_BASE_URL`, `JPS_*`, `KMAPS_WEBHOOK_URL`, `EMAIL_*` milik produksi, jadi `DHM_ENABLED=false` di `pilot.env` saja **tidak cukup**. `copy-db.sh` kini menghapus baris itu, mengosongkan sesi dan tautan sekali pakai, dan menutup antrean webhook KMAPS; `preflight.sh` gagal bila `integration_settings` masih berisi baris.
+2. `pg_restore --exit-on-error` yang lama akan berhenti pada galat jinak (`transaction_timeout`, `must be owner of extension`). Kini galat jinak didaftar dan diabaikan, galat lain menghentikan skrip dan menyebut cara memperbaiki izin ekstensi (`pgcrypto`, `uuid-ossp`, `pg_trgm`).
+3. Host Zone B belum tentu punya `psql`/`pg_dump`: skrip memakai `postgres:<PG_CLIENT_TAG>` lewat Docker (`_pg.sh`). Kata sandi produksi lewat prompt tersembunyi, bukan variabel lingkungan.
+4. `DB_POOL_MAX` bawaan 40 per node = 80 koneksi pada RDS staging yang dipakai bersama; `pilot.env.example` kini menetapkan 10 (angka PM dan contoh Guideline v4).
+5. Cek "folder produksi tidak boleh terlihat" selalu gagal di host ini (seluruh `APPs` ter-mount). Kini bisa diakui dengan `PILOT_ACK_PROD_SHARE_VISIBLE=1`; yang terbaik infra melepas mount itu dari host Zone B.
+6. Login: pengguna SSO tetap punya `password_hash`, tetapi tidak ada yang tahu kata sandinya. `set-local-password.sh <email>` memberi satu akun kata sandi lokal (setara `set-local-password.js` di PM).
+
+**Pembanding: aplikasi PM Dashboard** (`dwsitproject-hub/Project-Management-V2.0`, branch `SIT`, `docs/ZONE-B-PILOT.md`, `docs/HA-READINESS.md`, dibaca 2026-12-03). Sudah menjalankan pilot yang sama bentuknya; yang berbeda atau bisa ditiru:
+
+| Hal | PM | KLIP |
+|---|---|---|
+| Data uji | salinan produksi di `pm_pilot` pada RDS staging (`pgm-d9jx9o06qae8gf3h`, instance yang sama dengan SIT KLIP); `copy-db.sh` juga mengosongkan antrean email dan mematikan API client | sama (`klip_pilot`), ditambah langkah aman di atas karena KLIP punya lebih banyak pengait keluar |
+| Bentuk uji | 2 kontainer API di satu host BE (13000/13001), FE nginx menyebar `/api/` | sama (15051/15052), plus `/auth/` |
+| Sesi dan cache | token JWT tanpa sesi; cache disinkronkan dengan nomor versi `storeMeta` | sesi di Postgres (`http_sessions`); cache lewat `pg_notify` |
+| Job | antrean email dengan `FOR UPDATE SKIP LOCKED`; timer yang tak berguna dihapus | satu pemimpin jadwal lewat advisory lock |
+| Uploads | `UPLOADS_REQUIRE_NETWORK_FS=true`: backend menolak lalu lintas (`/health/ready` 503) bila folder bukan mount jaringan | KLIP punya `UPLOADS_REQUIRE_MARKER` untuk produksi, **dimatikan di pilot**: folder NAS pilot yang gagal ter-mount tidak terdeteksi (Docker membuat folder lokal kosong). Bila pilot memakai folder NAS, cek `findmnt` sebelum rilis |
+| Redis | tidak dipakai (aturan R6, "jangan ditambah") | direncanakan (keputusan Ryan); desain di `HA-REDIS-CACHE-DESIGN.md` |
+| Kolam DB | `PG_POOL_MAX=10` | `DB_POOL_MAX=10` di pilot |
+| Alamat | nama DNS untuk upstream (aturan R8, tanpa IP 172.28) | IP privat selama uji; nama DNS menunggu D3 |
+| Dokumen | tabel "Siapa menyediakan apa" dan "Aturan jaringan" di awal, pemeriksaan pilot bernomor dengan hasil yang diharapkan, tes putus koneksi DB (`pg_terminate_backend`) | ditambahkan ke README kit |
+| Catatan versi | HA-READINESS.md memetakan "Gap Analysis v2 (25 Nov)": R3 berbunyi ALB mengirim `/api/*` ke API Gateway | KLIP memetakan v3/v4: `/api/*` lewat ALB, API Gateway hanya sistem luar. **Panduan v2 dan v4 tidak sama**; pastikan ke infra mana yang berlaku untuk KLIP |
+
+## 0a. Pembaruan 2026-12-03 (Ryan): uji Zone B dulu ke database SIT — **Fase 1 dijalankan; sisanya digantikan 0b**
 
 SIT memakai **RDS Apsara sendiri**, bukan Postgres di kontainer backend [kode: `docker-compose.backend.remote-db.yml` mengosongkan `depends_on: postgres` dan menetapkan `DB_HOST`; `backend/.env.example` menyebut "SIT uses Aliyun RDS"]:
 

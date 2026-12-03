@@ -1,5 +1,7 @@
 # Panduan: memasang `.env` SIT di host Zone B
 
+> **Hanya untuk Fase 1 (sudah dijalankan di backend Zone B, 2026-12-03).** Admin infra menyatakan uji memakai salinan produksi Zona A, bukan SIT: untuk frontend dan fase berikutnya pakai pilot `deploy/zone-b-pilot/` (`HA-ZONE-B-RUNBOOK.md` bagian 0b). **Jangan pasang `.env` SIT di host frontend.**
+
 Untuk uji HA Zone B terhadap database SIT (lihat `HA-ZONE-B-RUNBOOK.md` bagian 0a). Hasil akhirnya: `/opt/klip/.env` dan `/opt/klip/backend/.env` di Zone B berisi pengaturan SIT, bukan klon produksi, ditambah beberapa pengaturan khusus node Zone B.
 
 Skrip: `docs/scripts/zone-b-install-sit-env.sh`. Kata sandi dan kunci tidak pernah dicetak; skrip hanya menampilkan sidik jari 12 karakter.

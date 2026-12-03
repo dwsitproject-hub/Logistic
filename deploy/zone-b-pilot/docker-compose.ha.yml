@@ -62,7 +62,7 @@ services:
 
   # Every mail the pilot sends lands here and nowhere else. Web UI on this host only: ssh -L 8025:127.0.0.1:8025 <host>
   mailpit:
-    image: axllent/mailpit:latest
+    image: axllent/mailpit:v1.21
     container_name: klip-pilot-mailpit
     networks:
       - klip-pilot
