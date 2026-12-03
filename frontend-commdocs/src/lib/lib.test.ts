@@ -74,9 +74,9 @@ describe('dates', () => {
 })
 
 describe('numbers and pages', () => {
-  it('prices: number only in IDR, code kept otherwise', () => {
-    expect(priceCell(15690, 'IDR')).toBe('15,690')
-    expect(priceCell(15690, null)).toBe('15,690')
+  it('prices: the amount with its currency code, a blank currency is IDR', () => {
+    expect(priceCell(15690, 'IDR')).toBe('15,690 IDR')
+    expect(priceCell(15690, null)).toBe('15,690 IDR')
     expect(priceCell(820, 'usd')).toBe('820 USD')
     expect(priceCell(null, 'IDR')).toBe('-')
   })
@@ -205,7 +205,7 @@ describe('several files in one upload', () => {
 describe('table header on two lines', () => {
   it('breaks a label before its last word, sets a few by hand, and leaves a one-word label alone', () => {
     expect(headerLines('Contract Qty (kg)')).toEqual(['Contract Qty', '(kg)'])
-    expect(headerLines('Total Price (IDR)')).toEqual(['Total Price', '(IDR)'])
+    expect(headerLines('Total Price')).toEqual(['Total', 'Price'])
     expect(headerLines('Contract Date')).toEqual(['Contract', 'Date'])
     expect(headerLines('Contract Ext No')).toEqual(['Contract', 'Ext No'])
     expect(headerLines('Region/Plant')).toEqual(['Region/', 'Plant'])

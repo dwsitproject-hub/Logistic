@@ -67,15 +67,18 @@ export function num(value: number | string | null | undefined): string {
 }
 
 /**
- * Unit / Total Price cell: the number alone when the row is in IDR (the column header says IDR, as in KLIP); a row in another
- * currency keeps its code so the header does not mislabel it.
+ * Unit / Total Price: the amount and the currency code of the row (a blank currency is IDR). The code is always shown in the value, never in the column header,
+ * because the rows are not all in the same currency (USD, MYR, IDR).
  */
-export function priceCell(value: number | null | undefined, currency: string | null | undefined): string {
+export function priceParts(value: number | null | undefined, currency: string | null | undefined): { amount: string; currency: string } | null {
   const n = Number(value)
-  if (value === null || value === undefined || !Number.isFinite(n)) return '-'
-  const formatted = n.toLocaleString('en-US', { maximumFractionDigits: 0 })
-  const cur = (String(currency || '').trim() || 'IDR').toUpperCase()
-  return cur === 'IDR' ? formatted : `${formatted} ${cur}`
+  if (value === null || value === undefined || !Number.isFinite(n)) return null
+  return { amount: n.toLocaleString('en-US', { maximumFractionDigits: 0 }), currency: (String(currency || '').trim() || 'IDR').toUpperCase() }
+}
+
+export function priceCell(value: number | null | undefined, currency: string | null | undefined): string {
+  const p = priceParts(value, currency)
+  return p ? `${p.amount} ${p.currency}` : '-'
 }
 
 /** Percentage to one decimal. */
