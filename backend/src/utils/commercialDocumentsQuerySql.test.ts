@@ -237,6 +237,11 @@ describe('commercialDocumentsQuerySql filters for the Commercial Documents app',
     expect(sql).toContain('e.contract_date >= $1::date');
     expect(values).toEqual(['2026-01-01', '2026-11-11']);
   });
+
+  it('by creator: also counts the POs with an Invoice + FP of any kind (DP, Payoff or Full Receive) for the By Invoice (FP) view', () => {
+    const { sql } = buildCommercialDocumentsCompletenessByCreatorQuery({});
+    expect(sql).toContain('COUNT(*) FILTER (WHERE e.doc_invoice_fp_dp OR e.doc_invoice_fp_payoff OR e.doc_invoice_fp_full)::int AS uploaded_invoice_fp_any');
+  });
 });
 
 describe('commercialDocuments Created by filter', () => {

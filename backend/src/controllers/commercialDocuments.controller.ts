@@ -248,6 +248,8 @@ export const getCommercialDocumentsCompletenessByCreator = async (req: AuthReque
       for (const type of COMMERCIAL_DOCUMENT_TYPES) byType[type] = Number(row[`uploaded_${type}`]) || 0;
       // The twelfth slot of a shipment PO (the BL / SI uploaded in KLIP); its own total is the number of shipment POs.
       byType.shipment_docs = Number(row.uploaded_shipment_docs) || 0;
+      // A PO with at least one Invoice + FP of any kind (DP, Payoff or Full Receive), for the Dashboard's By Invoice (FP) view.
+      byType.invoice_fp_any = Number(row.uploaded_invoice_fp_any) || 0;
       return {
         createdBy: String(row.created_by || ''),
         displayName: row.display_name ? String(row.display_name) : null,
