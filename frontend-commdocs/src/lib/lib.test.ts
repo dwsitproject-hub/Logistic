@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { accessFor, homePath, navKeyForPath } from './access'
 import { fileNameFromDisposition, toQuery } from './api'
 import { auditGroupFilter, describeAudit } from './audit'
-import { allowsManyFiles, canonicalType, documentKey, isB2bOrigin, slotsFor, typesDone, uploadProblem, versionsOf } from './documentTypes'
+import { allowsManyFiles, canonicalType, headerLines, documentKey, isB2bOrigin, slotsFor, typesDone, uploadProblem, versionsOf } from './documentTypes'
 import { ddmmyy, ddmmyyyy, pageList, parseDdMmYyyy, pct, presetRange, priceCell } from './format'
 import { toCsv } from './files'
 import { ssoErrorMessage } from './sso'
@@ -199,5 +199,16 @@ describe('several files in one upload', () => {
     for (const t of ['draft_contract', 'addendum_contract', 'berita_acara', 'bea_cukai', 'sppb', 'sppd', 'delivery_order', 'invoice_fp_dp', 'invoice_fp_payoff', 'invoice_fp_full'] as const) {
       expect(allowsManyFiles(t)).toBe(true)
     }
+  })
+})
+
+describe('table header on two lines', () => {
+  it('breaks a label before its last word, sets a few by hand, and leaves a one-word label alone', () => {
+    expect(headerLines('Contract Qty (kg)')).toEqual(['Contract Qty', '(kg)'])
+    expect(headerLines('Total Price (IDR)')).toEqual(['Total Price', '(IDR)'])
+    expect(headerLines('Contract Date')).toEqual(['Contract', 'Date'])
+    expect(headerLines('Contract Ext No')).toEqual(['Contract', 'Ext No'])
+    expect(headerLines('Region/Plant')).toEqual(['Region/', 'Plant'])
+    expect(headerLines('Supplier')).toBeNull()
   })
 })

@@ -7,7 +7,7 @@ import { DocumentDrawer } from '@/components/documents/DocumentDrawer'
 import { TandaTerimaModal } from '@/components/documents/TandaTerimaModal'
 import { ErrorNote, PageSize, Pager, Spinner, usePreference, useToast } from '@/components/ui'
 import { apiData, errorMessage, isAbort, toQuery, type QueryValue } from '@/lib/api'
-import { DOCUMENT_LABELS, DOCUMENT_TYPES, isDocumentType, type DocumentType } from '@/lib/documentTypes'
+import { DOCUMENT_LABELS, DOCUMENT_TYPES, headerLines, isDocumentType, type DocumentType } from '@/lib/documentTypes'
 import { saveDocumentsExcel } from '@/lib/documentsExcel'
 import { exportGate } from '@/lib/exportGate'
 import { isoDate, pct, plantLabel, plural, presetRange, type DatePreset } from '@/lib/format'
@@ -48,6 +48,19 @@ const DATE_PRESETS: Array<[DatePreset, string]> = [
 ]
 
 type Options = { plants: string[]; incoterms: string[]; products: string[]; suppliers: string[] }
+
+/** A table header on two lines (a one-word label stays on one). */
+function HeaderLabel({ label }: { label: string }) {
+  const lines = headerLines(label)
+  if (!lines) return <>{label}</>
+  return (
+    <span className="hd" aria-label={label}>
+      {lines[0]}
+      <br />
+      {lines[1]}
+    </span>
+  )
+}
 
 function asList(value: unknown, key: string): string[] {
   const list = Array.isArray(value) ? value : (value as Record<string, unknown> | null)?.[key]
@@ -657,7 +670,7 @@ export default function DocumentsPage() {
                         onClick={() => sortBy(c.sortKey!, c.numeric)}
                         aria-label={`Sort by ${c.label}`}
                       >
-                        {c.label}
+                        <HeaderLabel label={c.label} />
                         {sort.key === c.sortKey ? (
                           sort.dir === 'asc' ? (
                             <ArrowUp aria-hidden />
@@ -669,7 +682,7 @@ export default function DocumentsPage() {
                         )}
                       </button>
                     ) : (
-                      c.label
+                      <HeaderLabel label={c.label} />
                     )}
                   </th>
                 ))}

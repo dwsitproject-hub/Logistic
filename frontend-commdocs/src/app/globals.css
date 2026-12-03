@@ -186,6 +186,9 @@ table.compact { min-width: 40rem; }
 th, td { padding: 0.6875rem 0.875rem; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
 th { font-size: 0.75rem; font-weight: 600; color: var(--ink-3); background: var(--surface); position: sticky; top: 0; white-space: nowrap; }
 th.num, td.num { text-align: right; }
+/* A header forced onto two lines (documents table); it follows the column's alignment. */
+th .hd { display: inline-block; line-height: 1.25; text-align: left; }
+th.num .hd { text-align: right; }
 th .sort { display: inline-flex; gap: 0.25rem; align-items: center; cursor: pointer; background: none; border: 0; padding: 0; font: inherit; color: inherit; }
 th .sort[data-active='true'] { color: var(--accent-ink); }
 th .sort svg { width: 0.75rem; height: 0.75rem; }
