@@ -1,5 +1,6 @@
 import winston from 'winston';
 import fs from 'fs';
+import { resolveNodeLabel } from './nodeLabel';
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -31,7 +32,8 @@ const logger = winston.createLogger({
     winston.format.splat(),
     winston.format.json()
   ),
-  defaultMeta: { service: 'klip-backend' },
+  // node: which backend wrote the line (two nodes behind the load balancer; see utils/nodeLabel.ts)
+  defaultMeta: { service: 'klip-backend', node: resolveNodeLabel() },
   transports,
 });
 

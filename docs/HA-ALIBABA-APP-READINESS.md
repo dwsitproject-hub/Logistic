@@ -180,3 +180,24 @@ Yang tetap berjalan di SEMUA node, dengan alasan: pemanas cache halaman (memori 
 - Jumlah hop proxy di jalur akhir, untuk nilai `TRUST_PROXY`.
 - KMAPS memanggil KLIP lewat API Gateway (sistem luar) atau lewat nama DNS internal (aplikasi kita)? Panduan mencatat dua aturan berbeda.
 - Penyimpanan file bersama (D2) dan cara folder SAP/claim di Synology terjangkau dari Zone B.
+
+## 9. Yang masih kurang di checklist (2026-12-02)
+
+Hasil tinjauan ulang terhadap bagian 3-8. Kolom "Dasar": **kode** = sudah dicek di kode, **pola** = praktik umum HA yang belum dibuktikan di KLIP. "Pemegang" diisi Ryan atau infra setelah dibahas.
+
+| # | Yang kurang | Dasar | Yang harus dilakukan | Pemegang |
+|---|---|---|---|---|
+| 1 | **Failover memicu semua tugas boot lagi.** Node yang mengambil alih dari pemimpin yang mati menjalankan ulang `onSchedulerLeaderStartup` (`services/schedulerLeader.service.ts`): snapshot, rebuild pre-planned, auto-map Master Port. Build snapshot Trucking sekitar 21 menit dan cold load pernah membuat database kehabisan memori. | kode | Ukur di uji failover (langkah 5 rencana SIT): beban database dan lama sampai halaman kembali cepat. Putuskan apakah tugas berat saat pengambilalihan ditunda atau dibatasi. | Ryan |
+| 2 | **Log tanpa nama node.** | kode | **Selesai di kode (belum di-commit):** setiap baris log kini membawa `node` (`KLIP_NODE_NAME`, bila kosong nama host mesin; di kit pilot nama host kontainer). Set `KLIP_NODE_NAME` berbeda di tiap node produksi. | Ryan |
+| 3 | **Cookie sesi bergantung env.** `SESSION_COOKIE_SECURE` hanya `true` bila diisi persis `true` (`middleware/session.ts:62`). TLS berakhir di WAF/ALB dan hop ke frontend masih HTTP. Template nginx sudah meneruskan `X-Forwarded-Proto` (`docs/nginx/klip-ha.conf.template:66`), tetapi backend hanya percaya bila `TRUST_PROXY` benar. | kode | Uji login lewat ALB dengan `SESSION_COOKIE_SECURE=true` dan `TRUST_PROXY=1`. Salah satu salah = cookie tidak terpasang dan login berulang. Jangan ubah saat jam kerja. | Ryan + infra |
+| 4 | **Timeout dan batas body ALB.** nginx memakai `proxy_read_timeout 300s` dan `client_max_body_size 64m`; unggahan SAP/claim sampai 100 MB; ekspor besar dan cold load lama. Bawaan ALB biasanya lebih pendek, hasilnya 504 dari ALB padahal backend masih bekerja. | pola | Minta infra menyetel idle timeout dan batas body, lalu uji: ekspor Excel besar, unggahan 50 MB, cold load Shipping Performance, semuanya lewat ALB. | Infra |
+| 5 | **Rahasia harus identik di kedua node:** `JWT_SECRET`, `SESSION_SECRET`, kunci master Integrations (hanya di `backend/.env`). Kunci master yang beda membuat kredensial JPS/DHM yang tersimpan terenkripsi di database tidak terbaca di node itu. | pola (kunci master: catatan Integrations) | Bandingkan hash, bukan nilai, antar node sebelum cutover. | Ryan |
+| 6 | **IP keluar Zone B berbeda.** Panggilan dari Zone B keluar lewat SNAT. Allowlist di JPS, DHM, KMAPS dan relay SMTP perlu mendaftarkan IP itu, atau integrasi gagal hanya saat node Zone B memegang jadwal setelah failover. | pola | Minta IP keluar dari infra, kirim ke pemilik tiap layanan. | Infra + Ryan |
+| 7 | **Deploy bergilir dan migrasi kompatibel mundur.** Saat node A sudah migrasi dan node B masih kode lama, migrasi yang menghapus atau mengganti nama kolom merusak B. | pola | Aturan: migrasi bersifat expand dulu, contract rilis berikutnya. Deploy satu node, tunggu `/health/ready`, baru node kedua dengan versi yang sama. | Ryan |
+| 8 | **Impor SAP manual yang sedang berjalan** hidup di proses tempat unggahan mendarat; drain SIGTERM bawaan hanya 5 detik (bagian 8). | kode | Sebelum menghentikan node: cek `sap_data_imports` berstatus `processing`; set `SAP_STARTUP_STALE_MINUTES=30`. | Ryan |
+| 9 | **Rencana cutover dan rollback belum tertulis.** Menghapus `SESSION_STORE=memory` membuat semua pengguna keluar sekali. | pola | Tulis: jam di luar kerja, TTL DNS Cloudflare diturunkan lebih dulu, jalur kembali ke vhost Zone A langsung, siapa yang memutuskan rollback dan dalam berapa menit. | Ryan + infra |
+| 10 | **Aplikasi COD (port 3002)** belum diperiksa untuk sesi, file dan jadwal. | kode (bagian 7) | Tinjau seperti KLIP; tentukan apakah ikut di balik ALB. | Ryan |
+| 11 | **Tidak ada alarm** untuk "tidak ada pemimpin jadwal" atau "versi dua node berbeda". `diag-ha-state.cjs` manual. | pola | Jadwalkan `diag-ha-state.cjs` atau endpoint sejenis yang dipantau infra. | Ryan + infra |
+| 12 | **DR untuk file.** Jalur Zone C ke Synology lewat CHR yang di Zone B hanya standby belum dibahas. | pola | Tanyakan ke infra: apakah share terjangkau dari Zone C bila Zone A mati, dan siapa yang mengalihkan. | Infra |
+
+Catatan jujur: seluruh pekerjaan HA baru diuji dengan tes unit dan koneksi tiruan. Belum ada yang dijalankan dengan dua proses dan Postgres sungguhan, dan kit pilot belum pernah dijalankan dengan Docker. Hasil uji SIT, bukan tabel ini, yang membuktikan.

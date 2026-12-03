@@ -6,7 +6,7 @@
 #   BACKEND_A, BACKEND_B     the two backends, host:port, BY NAME (decision D3), e.g. klip-be-a.<zone>:5001. Never 172.28.80.51 or a public EIP.
 #   FRONTEND_UPSTREAM        the Next.js server of THIS node, e.g. 127.0.0.1:3001 or frontend:3001
 #   KLIP_SERVER_NAME         klip.kpndomain.com (a test hostname in a pilot, or _)
-#   TRUSTED_PROXY_CIDR_A/B   where the ALB's own addresses sit (172.28.80.0/20 and 172.31.96.0/20): the client IP is restored from X-Forwarded-For only from there
+#   TRUSTED_PROXY_CIDR_A/B   where the ALB's own addresses sit (172.28.80.0/20 and 172.28.96.0/20): the client IP is restored from X-Forwarded-For only from there
 #
 # What it keeps from docs/nginx/klip-kpndomain.conf: 64 MB uploads (SAP and claim files), 300 s read timeout (cold pages, imports), /api/ and /auth/ to the backend (the OIDC login lives
 # under /auth, not /api), everything else to Next.js. What it adds: two backends with passive failover, the real client IP, /health answered by Next.js (the ALB health check).

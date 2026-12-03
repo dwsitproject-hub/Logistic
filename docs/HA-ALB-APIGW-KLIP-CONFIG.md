@@ -23,10 +23,10 @@ Pola dari pilot PM yang lolos 30 Nov [v4]:
 
 | Item | Nilai untuk KLIP |
 |---|---|
-| Server group `klip-web` | FE saja, **ke port nginx FE** (80 di host nginx / `PILOT_FE_PORT` di pilot), bukan ke port Next.js: ECS-App `172.28.80.50` dan ZoneB-ECS-App `172.31.96.50`. Tidak ada port BE |
+| Server group `klip-web` | FE saja, **ke port nginx FE** (80 di host nginx / `PILOT_FE_PORT` di pilot), bukan ke port Next.js: ECS-App `172.28.80.50` dan ZoneB-ECS-App `172.28.96.50`. Tidak ada port BE |
 | Health check | `HEAD /health`, harapan 200, timeout 2 dtk, interval 2 dtk, ambang sehat dan tidak sehat 2, hanya `http_2xx`. **Isi header Host/domain pemeriksaan dengan `klip.kpndomain.com`**: nginx host di ECS-App melayani banyak aplikasi, dan tanpa Host yang benar pemeriksaan jatuh ke vhost lain dan bisa menjawab 200 untuk aplikasi yang salah. Connection draining 30 dtk. Tanpa session persistence |
 | Aturan listener | HTTP:80, host `klip.kpndomain.com` ke `klip-web`. Jangan ubah aksi default |
-| Security group KPN-EUP | Masuk ke port FE (3001) dari `172.28.80.0/20` dan `172.31.96.0/20` |
+| Security group KPN-EUP | Masuk ke port FE (3001) dari `172.28.80.0/20` dan `172.28.96.0/20` |
 | TLS | Bukan di aplikasi; nanti di WAF/ALB |
 | Pekerjaan terencana | Bobot server 0, tunggu ~10 dtk, kerjakan, kembalikan 100 |
 
@@ -71,7 +71,7 @@ Aturan v4: aplikasi ke aplikasi (KLIP ke JPS, KMAPS) lewat nama internal dengan 
 
 ## 7. Pilot Zone B untuk KLIP (mengikuti resep v4)
 
-Pilot dijalankan di FE `172.31.96.50` dan BE `172.31.96.51` dengan **dua kontainer BE**, **terputus dari produksi**:
+Pilot dijalankan di FE `172.28.96.50` dan BE `172.28.96.51` dengan **dua kontainer BE**, **terputus dari produksi**:
 
 | Hal | Pengaturan pilot |
 |---|---|
@@ -100,5 +100,5 @@ Pilot dijalankan di FE `172.31.96.50` dan BE `172.31.96.51` dengan **dua kontain
 2. Batas request dan idle timeout ALB, dan batas body di ALB (unggahan sampai 100 MB).
 3. Hop proxy final untuk `TRUST_PROXY`.
 4. Kapan Zone B dikosongkan, dan apakah Zone B bisa dibangun ulang dari image bersih.
-5. Rute kantor ke seluruh `172.31.96.0/20` lewat IPsec (catatan v4: baru alamat tunggal).
+5. Rute kantor ke seluruh `172.28.96.0/20` lewat IPsec (catatan v4: baru alamat tunggal).
 6. Jalur KMAPS, JPS dan DHM: gateway atau nama internal.

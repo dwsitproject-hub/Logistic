@@ -46,14 +46,17 @@ services:
   backend-1:
     <<: *backend
     container_name: klip-pilot-be-1
+    # hostname, not an environment entry: `<<: *backend` would replace the whole shared environment block. The log "node" label falls back to the hostname.
+    hostname: klip-pilot-be-1
     ports:
-      # PILOT_BE_BIND: 127.0.0.1 when everything runs on ONE host (the default); the backend host's private address (172.31.96.51) when the nginx runs on the FRONTEND host, which
+      # PILOT_BE_BIND: 127.0.0.1 when everything runs on ONE host (the default); the backend host's private address (172.28.96.51) when the nginx runs on the FRONTEND host, which
       # reaches the backends through these published ports (open them to that host only, in the security group).
       - "${PILOT_BE_BIND:-127.0.0.1}:${PILOT_BE1_PORT:-15051}:5001"
 
   backend-2:
     <<: *backend
     container_name: klip-pilot-be-2
+    hostname: klip-pilot-be-2
     ports:
       - "${PILOT_BE_BIND:-127.0.0.1}:${PILOT_BE2_PORT:-15052}:5001"
 
@@ -95,13 +98,13 @@ services:
     depends_on:
       - frontend
     environment:
-      # One host: the containers by name (default). Two hosts (guideline v4: FE on 172.31.96.50, BE on 172.31.96.51): set PILOT_BACKEND_A=172.31.96.51:15051 and PILOT_BACKEND_B=172.31.96.51:15052.
+      # One host: the containers by name (default). Two hosts (guideline v4: FE on 172.28.96.50, BE on 172.28.96.51): set PILOT_BACKEND_A=172.28.96.51:15051 and PILOT_BACKEND_B=172.28.96.51:15052.
       BACKEND_A: ${PILOT_BACKEND_A:-backend-1:5001}
       BACKEND_B: ${PILOT_BACKEND_B:-backend-2:5001}
       FRONTEND_UPSTREAM: frontend:3001
       KLIP_SERVER_NAME: ${KLIP_PILOT_HOSTNAME:-_}
       TRUSTED_PROXY_CIDR_A: ${TRUSTED_PROXY_CIDR_A:-172.28.80.0/20}
-      TRUSTED_PROXY_CIDR_B: ${TRUSTED_PROXY_CIDR_B:-172.31.96.0/20}
+      TRUSTED_PROXY_CIDR_B: ${TRUSTED_PROXY_CIDR_B:-172.28.96.0/20}
     volumes:
       - ../../docs/nginx/klip-ha.conf.template:/etc/nginx/templates/default.conf.template:ro
     ports:
