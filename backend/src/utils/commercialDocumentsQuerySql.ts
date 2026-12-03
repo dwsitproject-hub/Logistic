@@ -540,6 +540,8 @@ export function buildCommercialDocumentsCompletenessByCreatorQuery(
       COALESCE(SUM(${slotsExpr()}), 0)::int AS total_slots,
       COUNT(*) FILTER (WHERE (${uploadedExpr}) = ${slotsExpr()})::int AS complete_count,
       COUNT(*) FILTER (WHERE (${uploadedExpr}) = 0)::int AS empty_count,
+      -- POs with an Invoice + FP of any kind (DP, Payoff or Full Receive): the "By Invoice (FP)" view of the Dashboard's By user list.
+      COUNT(*) FILTER (WHERE e.doc_invoice_fp_dp OR e.doc_invoice_fp_payoff OR e.doc_invoice_fp_full)::int AS uploaded_invoice_fp_any,
       ${perType}
     FROM enriched e
     LEFT JOIN commercial_po_creators pc ON pc.po_number = NULLIF(TRIM(e.po_number), '')
