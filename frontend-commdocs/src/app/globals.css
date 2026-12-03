@@ -197,6 +197,8 @@ tbody tr.clickable:hover td { background: #fafbfb; }
 tbody tr:last-child td { border-bottom: 0; }
 td .sub { display: block; font-size: 0.75rem; color: var(--ink-3); }
 td .mono { white-space: nowrap; }
+/* Contract Ext No: a long number may break after a slash, so the column is narrow. */
+td .mono.ext { white-space: normal; display: inline-block; max-width: 8.5rem; }
 td.empty { text-align: center; padding: 2.25rem; color: var(--ink-3); }
 .loading-veil { position: absolute; inset: 0; background: rgba(255, 255, 255, 0.55); display: grid; place-items: center; z-index: 3; }
 .prog { display: flex; align-items: center; gap: 0.625rem; min-width: 10.625rem; }
