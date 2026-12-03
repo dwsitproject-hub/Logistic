@@ -33,7 +33,10 @@ while [[ $# -gt 0 ]]; do
     --from-latest-backup)
       # The production nightly dump (docs/scripts/backup-daily.sh, pg_dump -Fc) lands on the Synology share that every Zone B host mounts, so the copy needs NO access to the
       # production database at all: no whitelist, no credentials, no extra load on production.
-      BACKUP_DIR="${BACKUP_DIR:-/mnt/synology-apps/dev/KLIP/BACKUP}"
+      BACKUP_DIR_GIVEN="${BACKUP_DIR:-}"; BACKUP_DIR="${BACKUP_DIR:-/mnt/synology-apps/dev/KLIP/BACKUP}"
+      if [[ -z "${BACKUP_DIR_GIVEN:-}" && ! -d "$BACKUP_DIR" ]]; then   # the share folder may be spelt klip/KLIP, backup/BACKUP: take the first existing spelling
+        for c in /mnt/synology-apps/dev/klip/BACKUP /mnt/synology-apps/dev/KLIP/backup /mnt/synology-apps/dev/klip/backup; do [[ -d "$c" ]] && { BACKUP_DIR="$c"; break; }; done
+      fi
       FROM_DUMP="$(ls -1 "$BACKUP_DIR"/klip_*.dump 2>/dev/null | LC_ALL=C sort | tail -1 || true)"
       [[ -n "$FROM_DUMP" ]] || { echo "no klip_*.dump in $BACKUP_DIR (is the share mounted, does the production cron run?)"; exit 1; }
       shift ;;
@@ -48,7 +51,7 @@ val() { grep -E "^$1=" "$SETTINGS" | tail -1 | sed -E "s/^$1=//; s/[[:space:]]+#
 
 T_HOST="$(val DB_HOST)"; T_PORT="$(val DB_PORT)"; T_PORT="${T_PORT:-5432}"; T_NAME="$(val DB_NAME)"; T_USER="$(val DB_USER)"; T_PASS="$(val DB_PASSWORD)"
 [[ -n "$T_HOST" && -n "$T_NAME" && -n "$T_USER" && -n "$T_PASS" ]] || { echo "DB_HOST, DB_NAME, DB_USER and DB_PASSWORD must be filled in $SETTINGS"; exit 2; }
-PG_CLIENT_TAG="${PG_CLIENT_TAG:-$(val PG_CLIENT_TAG)}"; PG_CLIENT_TAG="${PG_CLIENT_TAG:-17-alpine}"; export PG_CLIENT_TAG
+PG_CLIENT_TAG="${PG_CLIENT_TAG:-$(val PG_CLIENT_TAG)}"; PG_CLIENT_TAG="${PG_CLIENT_TAG:-18-alpine}"; export PG_CLIENT_TAG
 
 # Never write to production: the target must be a pilot database on another instance.
 [[ "$T_NAME" == *pilot* ]] || { echo "REFUSED: target database '$T_NAME' does not contain 'pilot'"; exit 1; }

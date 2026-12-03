@@ -25,7 +25,7 @@ SETTINGS="$PILOT_DIR/pilot.env"
 [[ -f "$SETTINGS" ]] || { echo "missing $SETTINGS"; exit 2; }
 val() { grep -E "^$1=" "$SETTINGS" | tail -1 | sed -E "s/^$1=//; s/[[:space:]]+#.*$//; s/^[\"']//; s/[\"']$//" || true; }
 T_HOST="$(val DB_HOST)"; T_PORT="$(val DB_PORT)"; T_PORT="${T_PORT:-5432}"; T_NAME="$(val DB_NAME)"; T_USER="$(val DB_USER)"; T_PASS="$(val DB_PASSWORD)"
-PG_CLIENT_TAG="${PG_CLIENT_TAG:-$(val PG_CLIENT_TAG)}"; PG_CLIENT_TAG="${PG_CLIENT_TAG:-17-alpine}"; export PG_CLIENT_TAG
+PG_CLIENT_TAG="${PG_CLIENT_TAG:-$(val PG_CLIENT_TAG)}"; PG_CLIENT_TAG="${PG_CLIENT_TAG:-18-alpine}"; export PG_CLIENT_TAG
 
 [[ "$T_NAME" == *pilot* ]] || { echo "REFUSED: database '$T_NAME' does not contain 'pilot'"; exit 1; }
 case "$T_HOST" in pgm-d9jn3khh0b3907w4*) echo "REFUSED: that is the production RDS instance"; exit 1 ;; esac
