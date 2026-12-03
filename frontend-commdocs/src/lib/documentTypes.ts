@@ -93,6 +93,21 @@ export function allowsManyFiles(type: DocumentType): boolean {
   return type !== 'contract'
 }
 
+/**
+ * A table header shown on two lines: a label of several words breaks before its last word ("Contract Qty / (kg)"), and a few are set by hand where that
+ * reads better. A one-word label stays on one line. The column picker keeps the single-line label.
+ */
+const HEADER_BREAK: Record<string, [string, string]> = {
+  'Contract Ext No': ['Contract', 'Ext No'],
+  'Payment Due Date': ['Payment', 'Due Date'],
+  'Region/Plant': ['Region/', 'Plant'],
+}
+export function headerLines(label: string): [string, string] | null {
+  if (HEADER_BREAK[label]) return HEADER_BREAK[label]
+  const i = label.lastIndexOf(' ')
+  return i > 0 ? [label.slice(0, i), label.slice(i + 1)] : null
+}
+
 export function uploadProblem(type: DocumentType, file: { name: string; type: string; size: number }): string | null {
   if (file.size > MAX_UPLOAD_BYTES) return 'The file is larger than 15 MB.'
   const name = file.name.toLowerCase()

@@ -42,7 +42,21 @@ export const COLUMNS: Column[] = [
     visibleByDefault: true,
     sortKey: 'contract_ext_no',
     cell: (r) => (
-      <span className="mono">{r.contract_ext_no}</span>
+      // May wrap after a slash (001/SJN-EUP/CKG/XII/2026 on two lines), so the column stays narrow.
+      <span className="mono ext">
+        {String(r.contract_ext_no ?? '')
+          .split('/')
+          .map((part, i, all) => (
+            <span key={i}>
+              {part}
+              {i < all.length - 1 ? (
+                <>
+                  /<wbr />
+                </>
+              ) : null}
+            </span>
+          ))}
+      </span>
     ),
     csv: (r) => r.contract_ext_no,
   },
