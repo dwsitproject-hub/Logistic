@@ -43,6 +43,6 @@ unset PW1 PW2
 
 # psql substitutes :'e' and :'h' (properly quoted) only in a script read from stdin, not in -c.
 UPDATED="$(printf '%s\n' "UPDATE users SET password_hash = :'h' WHERE LOWER(email) = LOWER(:'e') AND is_active = true RETURNING username;" \
-  | PGPASSWORD="$T_PASS" pg_tool psql -h "$T_HOST" -p "$T_PORT" -U "$T_USER" -d "$T_NAME" -v ON_ERROR_STOP=1 -v "h=$HASH" -v "e=$EMAIL" -At)"
+  | PG_STDIN=1 PGPASSWORD="$T_PASS" pg_tool psql -h "$T_HOST" -p "$T_PORT" -U "$T_USER" -d "$T_NAME" -v ON_ERROR_STOP=1 -v "h=$HASH" -v "e=$EMAIL" -Atq)"
 [[ -n "$UPDATED" ]] || { echo "no active account with the e-mail $EMAIL in $T_NAME. Nothing changed."; exit 1; }
 echo "OK: '$UPDATED' can now sign in to the pilot with e-mail and the password you typed."

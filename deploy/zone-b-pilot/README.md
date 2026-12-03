@@ -11,23 +11,27 @@ Pilot terisolasi sesuai Guideline v4 (bagian "Zone B pilot recipe"). Hasilnya: b
 | `docker-compose.ha.yml` | Dua backend (`klip-pilot-be-1/2`), frontend, nginx (`docs/nginx/klip-ha.conf.template`), Mailpit, jaringan dengan subnet dipatok |
 | `pilot.env.example` | Pengaturan pilot. Salin ke `/opt/klip-pilot/pilot.env`, di luar checkout |
 | `preflight.sh be\|fe` | Hanya membaca. Menolak bila ada yang menunjuk ke produksi, port terpakai, subnet bentrok, `integration_settings` masih berisi baris produksi, atau ada klon Zone A yang hidup |
-| `copy-db.sh` | Salin database produksi ke `klip_pilot` di RDS staging, lalu **membuat salinan aman** (lihat di bawah). `--neutralise-only` hanya menjalankan langkah aman |
+| `provision-pilot-db.sh check|create` | Membuat sendiri role dan database `klip_pilot` beserta tiga ekstensi, tanpa tiket infra, bila akun yang sudah ada boleh (`check` hanya membaca dan menjawab boleh atau tidak). Mengisi `DB_*` di `pilot.env` dengan sandi yang dibuat sendiri dan tidak pernah dicetak |
+| `copy-db.sh` | Mengisi `klip_pilot` dari produksi, lalu **membuat salinan aman** (lihat di bawah). `--from-latest-backup` memakai cadangan harian produksi di NAS (tanpa akses ke database produksi); tanpa itu, membaca produksi langsung. `--neutralise-only` hanya menjalankan langkah aman |
 | `set-local-password.sh <email>` | Beri satu akun kata sandi lokal di database pilot, supaya bisa login (SSO mati) |
 | `_pg.sh` | Dipakai skrip lain: psql/pg_dump/pg_restore dari host, atau dari kontainer `postgres:<PG_CLIENT_TAG>` bila host tidak punya |
 | `release.sh be\|fe <branch>` | Build, migrasi sekali, ganti kedua backend satu per satu |
 | `../../docs/scripts/ha-check.cjs` | Pemeriksaan dua node: kesehatan, sesi lintas node, failover |
 
 ## Siapa menyediakan apa
-| Butuh | Dari | Dipakai di |
-|---|---|---|
-| Database kosong `klip_pilot` + pengguna di RDS **staging** (`pgm-d9jx9o06qae8gf3h`, instance yang sama dengan SIT; PM memakai instance yang sama). **Bukan** database `klip_db` milik SIT | infra / DMS | langkah 3 |
-| Ekstensi `pgcrypto`, `uuid-ossp`, `pg_trgm` di `klip_pilot` (migrasi memakainya; pengguna biasa sering tidak boleh membuatnya): dibuat akun privileged sekali | infra / DMS | langkah 3 |
-| Host backend Zone B (172.28.96.51) masuk whitelist RDS staging **dan** RDS produksi (dibaca sekali untuk salinan) | infra | langkah 3 |
-| Akun produksi yang boleh membaca (`pg_dump`); kata sandinya diketik di prompt, tidak disimpan | Ryan | langkah 3 |
-| Subnet /24 untuk jaringan pilot dan port (`15051`, `15052`, `8083`, `18025`) tercatat di register | infra | langkah 1 |
-| Folder NAS khusus pilot (mis. `APPs/dev/klip-pilot`), dimount di host backend; kosong = volume Docker | infra | langkah 1 |
-| 172.28.96.50 -> 172.28.96.51:15051-15052 (security group); kantor/VPN -> 172.28.96.50:8083 | infra | langkah 4 |
-| Zone B bisa menarik image (SNAT sudah dibuat 30 Nov) dan menjangkau github.com | infra | langkah 4 |
+Analisis 2026-12-03 (mengikuti PM Dashboard, yang membuat database pilotnya sendiri lewat DMS): hampir semuanya bisa dikerjakan tanpa infra.
+
+| Butuh | Siapa | Cara | Status |
+|---|---|---|---|
+| Database `klip_pilot`, role, tiga ekstensi (`pgcrypto`, `uuid-ossp`, `pg_trgm`) di RDS staging `pgm-d9jx9o06qae8gf3h` (instance yang sama dengan SIT) | **Anda** | `provision-pilot-db.sh check` lalu `create`, memakai akun SIT dari `/opt/klip/backend/.env`; bila akun itu tidak boleh, DMS dengan akun privileged | diuji pada PostgreSQL sungguhan dengan akun tanpa hak superuser |
+| Host backend Zone B bisa menjangkau RDS staging | sudah | backend fase 1 berjalan di sana terhadap instance yang sama | terbukti |
+| Isi salinan produksi | **Anda** | `copy-db.sh --from-latest-backup`: cadangan harian `klip_*.dump` di `/mnt/synology-apps/dev/KLIP/BACKUP` sudah terlihat dari host Zone B. Tanpa whitelist RDS produksi, tanpa kata sandi produksi, tanpa beban di produksi | perlu dicek: berkas terbaru ada di folder itu |
+| Jalur frontend ke backend (15051, 15052) | sudah | `Connection refused` = jalur terbuka | terbukti |
+| Subnet `192.168.251.0/24` dan port 15051, 15052, 8083, 18025 | **Anda** | `preflight.sh` memeriksa langsung terhadap host; daftar `docker ps` menunjukkan pemakai lain. Pendaftaran di register infra hanya pemberitahuan | bebas di kedua host |
+| Folder NAS produksi terlihat di host Zone B | keputusan Anda | `PILOT_ACK_PROD_SHARE_VISIBLE=1` (pilot tidak memasangnya); melepas mount dari host Zone B adalah perbaikan terbaik tetapi bukan syarat | menunggu keputusan |
+| Kantor/VPN ke `172.28.96.50:8083` | **Anda** | tes dari PC; bila tertutup, terowongan SSH (`ssh -p 1818 -L 8083:127.0.0.1:8083 root@172.28.96.50`) tidak butuh perubahan jaringan | belum dites |
+| Whitelist RDS **produksi** untuk host backend Zone B | infra, **hanya bila** Anda ingin membaca produksi langsung | tidak diperlukan dengan `--from-latest-backup` | tidak diminta |
+| Folder NAS khusus pilot untuk uploads | infra, **opsional** | pilot berjalan dengan volume Docker; folder NAS hanya perlu sebelum menguji unggah antar-node | ditunda |
 
 ## Kenyataan host Zone B (diperiksa 2026-12-03) dan akibatnya
 - Host **bukan kosong**: sekitar 28 kontainer klon aplikasi lain, klon `klip-backend` (sudah `Exited`, `restart=no`), seluruh share `APPs` di `/mnt/synology-apps` (folder produksi KLIP terlihat), dan `/opt/klip` klon produksi (dengan `.env` yang kini diganti `.env` SIT untuk fase 1). Pilot **tidak menyentuh** semuanya: pilot hidup di `/opt/klip-pilot` (pengaturan) dan `/opt/klip-pilot-src` (kode), proyek Docker `klip-pilot`, jaringan sendiri.
@@ -39,8 +43,8 @@ Salinan tetap berisi **data produksi** (kontrak, pengguna, kata sandi ter-hash):
 
 ## Langkah
 1. `mkdir -p /opt/klip-pilot && cp deploy/zone-b-pilot/pilot.env.example /opt/klip-pilot/pilot.env && chmod 600 /opt/klip-pilot/pilot.env`, lalu isi semua nilainya (rahasia baru, bukan salinan produksi atau SIT). Kode dari checkout terpisah: `git clone <repo> /opt/klip-pilot-src && git -C /opt/klip-pilot-src checkout ha`.
-2. `bash preflight.sh be`. Perbaiki sampai hijau (sebelum salinan, baris `integration_settings` menyatakan "belum disalin").
-3. `PROD_DB_HOST=... PROD_DB_USER=... PROD_DB_NAME=... bash copy-db.sh` (di luar jam sibuk; prompt kata sandi produksi, ketik `copy`). Selesai dengan `integration_settings: 0 rows`.
+2. Database: `bash provision-pilot-db.sh check` (hanya membaca; ia memakai akun SIT di `/opt/klip/backend/.env`, atau tanya bila berkas itu tidak ada). Bila verdict-nya "CAN create": `bash provision-pilot-db.sh create` (ketik `create`). Bila tidak, bagian mana yang kurang tertulis di keluaran: minta hanya bagian itu.
+3. `bash preflight.sh be` sampai hijau (sebelum salinan, baris `integration_settings` menyatakan "belum disalin"; folder NAS produksi butuh `PILOT_ACK_PROD_SHARE_VISIBLE=1`). Lalu cek cadangan produksi terbaru: `ls -lh --time-style=long-iso /mnt/synology-apps/dev/KLIP/BACKUP | tail -3`, dan isi database: `bash copy-db.sh --from-latest-backup` (ketik `copy`). Selesai dengan `integration_settings: 0 rows`. Alternatif bila cadangan tidak ada: `PROD_DB_HOST=... PROD_DB_USER=... PROD_DB_NAME=... bash copy-db.sh` (butuh whitelist RDS produksi dan kata sandi produksi di prompt).
 4. `bash release.sh be ha`, lalu `bash preflight.sh fe && bash release.sh fe ha`. (Bila `preflight.sh be` gagal setelah salinan, ulangi langkah 2 sampai hijau.)
 5. `bash set-local-password.sh <email Anda>`, lalu buka `http://172.28.96.50:8083` dari kantor/VPN, atau lewat terowongan SSH (`ssh -p 1818 -L 8083:127.0.0.1:8083 root@172.28.96.50`).
 6. Jalankan pemeriksaan dan simpan keluarannya:

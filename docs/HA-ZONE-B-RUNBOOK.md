@@ -49,6 +49,20 @@ Tanda: **[kode]** terbukti dari kode, **[skrip]** dari skrip deploy yang ada, **
 | Dokumen | tabel "Siapa menyediakan apa" dan "Aturan jaringan" di awal, pemeriksaan pilot bernomor dengan hasil yang diharapkan, tes putus koneksi DB (`pg_terminate_backend`) | ditambahkan ke README kit |
 | Catatan versi | HA-READINESS.md memetakan "Gap Analysis v2 (25 Nov)": R3 berbunyi ALB mengirim `/api/*` ke API Gateway | KLIP memetakan v3/v4: `/api/*` lewat ALB, API Gateway hanya sistem luar. **Panduan v2 dan v4 tidak sama**; pastikan ke infra mana yang berlaku untuk KLIP |
 
+**Apa yang benar-benar butuh infra (analisis 2026-12-03, atas permintaan Ryan: kerjakan sendiri dulu).** Pola PM menunjukkan pembuat pilot membuat database pilotnya sendiri lewat DMS; yang diminta ke infra hanya whitelist RDS dan jalur jaringan. Untuk KLIP hampir semuanya bisa dikerjakan sendiri:
+
+| Butuh | Hasil analisis |
+|---|---|
+| Database, role, ekstensi di RDS staging | **Dikerjakan sendiri** dengan `provision-pilot-db.sh check` lalu `create`, memakai akun SIT di host yang sudah terhubung. Diuji pada PostgreSQL 16 sungguhan dengan akun tanpa hak superuser (hanya `CREATEDB` dan `CREATEROLE`). Yang tidak bisa diuji: apakah akun SIT KLIP punya hak itu; `check` yang menjawabnya |
+| Whitelist host backend Zone B ke RDS staging | Sudah beres: backend fase 1 berjalan di sana terhadap instance yang sama |
+| Whitelist RDS **produksi** untuk salinan | **Tidak perlu.** Produksi sudah membuat cadangan harian `klip_<waktu>.dump` (`backup-daily.sh`, `pg_dump -Fc`, divalidasi sebelum diberi nama final) ke `dev/KLIP/BACKUP` di NAS, yang terlihat dari host Zone B. `copy-db.sh --from-latest-backup` memulihkan dari berkas itu: tanpa akses ke database produksi, tanpa kata sandi produksi, tanpa beban di produksi. Syarat: berkas terbaru ada dan segar (cek `ls -lh` pada folder itu). Mode baca-langsung tetap ada |
+| Jalur frontend ke backend | Sudah terbuka (`Connection refused` dari host frontend ke 15051 dan 15052) |
+| Subnet dan port | Diperiksa langsung pada kedua host (bebas); pendaftaran di register infra adalah pemberitahuan, bukan syarat teknis |
+| Folder NAS produksi terlihat di host | Bukan syarat: `PILOT_ACK_PROD_SHARE_VISIBLE=1`; melepas mount tetap perbaikan terbaik, dan itu satu-satunya permintaan yang pantas ke infra |
+| Kantor/VPN ke `172.28.96.50:8083` | Dites dari PC; bila tertutup, terowongan SSH tanpa perubahan jaringan |
+
+**Kit kini diuji pada PostgreSQL sungguhan** (14 sebagai "produksi" dengan seluruh 281 migrasi KLIP, 16 sebagai "staging"): provisioning, salinan langsung, salinan dari berkas cadangan, langkah pengaman, `set-local-password.sh`, dan semua penolakan. Uji itu menemukan tiga bug yang lolos dari alat tiruan dan sudah diperbaiki: verdict provisioning salah karena boolean `::text` bernilai `true` (bukan `t`); klien Docker `-i` menyambar jawaban prompt dari stdin; `psql` mencetak `UPDATE 0` sehingga `set-local-password.sh` melapor sukses palsu untuk email yang tidak ada. Yang masih belum diuji: Docker dan Next.js pada host Zone B untuk backend (frontend sudah), dan akun SIT sungguhan.
+
 ## 0a. Pembaruan 2026-12-03 (Ryan): uji Zone B dulu ke database SIT — **Fase 1 dijalankan; sisanya digantikan 0b**
 
 SIT memakai **RDS Apsara sendiri**, bukan Postgres di kontainer backend [kode: `docker-compose.backend.remote-db.yml` mengosongkan `depends_on: postgres` dan menetapkan `DB_HOST`; `backend/.env.example` menyebut "SIT uses Aliyun RDS"]:

@@ -25,11 +25,21 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/_pg.sh"
 
 MODE="copy"
-case "${1:-}" in
-  "") ;;
-  --neutralise-only) MODE="neutralise" ;;
-  *) echo "usage: bash copy-db.sh [--neutralise-only]"; exit 2 ;;
-esac
+FROM_DUMP=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --neutralise-only) MODE="neutralise"; shift ;;
+    --from-dump) FROM_DUMP="${2:?--from-dump needs a file}"; shift 2 ;;
+    --from-latest-backup)
+      # The production nightly dump (docs/scripts/backup-daily.sh, pg_dump -Fc) lands on the Synology share that every Zone B host mounts, so the copy needs NO access to the
+      # production database at all: no whitelist, no credentials, no extra load on production.
+      BACKUP_DIR="${BACKUP_DIR:-/mnt/synology-apps/dev/KLIP/BACKUP}"
+      FROM_DUMP="$(ls -1 "$BACKUP_DIR"/klip_*.dump 2>/dev/null | LC_ALL=C sort | tail -1 || true)"
+      [[ -n "$FROM_DUMP" ]] || { echo "no klip_*.dump in $BACKUP_DIR (is the share mounted, does the production cron run?)"; exit 1; }
+      shift ;;
+    *) echo "usage: bash copy-db.sh [--from-latest-backup | --from-dump FILE | --neutralise-only]"; exit 2 ;;
+  esac
+done
 
 PILOT_DIR="${KLIP_PILOT_DIR:-/opt/klip-pilot}"
 SETTINGS="$PILOT_DIR/pilot.env"
@@ -78,19 +88,24 @@ if [[ "$MODE" == "neutralise" ]]; then
   exit 0
 fi
 
-: "${PROD_DB_HOST:?PROD_DB_HOST is required}" "${PROD_DB_USER:?PROD_DB_USER is required}" "${PROD_DB_NAME:?PROD_DB_NAME is required}"
-[[ "$T_HOST" != "$PROD_DB_HOST" ]] || { echo "REFUSED: the target host is the same as the source host"; exit 1; }
-if [[ -z "${PROD_DB_PASSWORD:-}" ]]; then
-  read -r -s -p "password of $PROD_DB_USER on the production database (not echoed, not stored): " PROD_DB_PASSWORD; echo
+if [[ -n "$FROM_DUMP" ]]; then
+  [[ -f "$FROM_DUMP" && "$FROM_DUMP" != *.part ]] || { echo "REFUSED: '$FROM_DUMP' is not a finished dump file"; exit 1; }
+  src_desc="dump file $FROM_DUMP ($(du -h "$FROM_DUMP" | cut -f1), written $(date -r "$FROM_DUMP" '+%Y-%m-%d %H:%M'))"
+else
+  : "${PROD_DB_HOST:?PROD_DB_HOST is required (or use --from-latest-backup)}" "${PROD_DB_USER:?PROD_DB_USER is required}" "${PROD_DB_NAME:?PROD_DB_NAME is required}"
+  [[ "$T_HOST" != "$PROD_DB_HOST" ]] || { echo "REFUSED: the target host is the same as the source host"; exit 1; }
+  if [[ -z "${PROD_DB_PASSWORD:-}" ]]; then
+    read -r -s -p "password of $PROD_DB_USER on the production database (not echoed, not stored): " PROD_DB_PASSWORD; echo
+  fi
+  [[ -n "$PROD_DB_PASSWORD" ]] || { echo "no production password given"; exit 2; }
+  prod_psql() { PGPASSWORD="$PROD_DB_PASSWORD" pg_tool psql -h "$PROD_DB_HOST" -p "${PROD_DB_PORT:-5432}" -U "$PROD_DB_USER" -d "$PROD_DB_NAME" "$@"; }
+  src_size="$(prod_psql -Atc "SELECT pg_size_pretty(pg_database_size(current_database()))" 2>/dev/null || echo '?')"
+  src_ver="$(prod_psql -Atc "SHOW server_version" 2>/dev/null || echo '?')"
+  src_desc="$PROD_DB_USER@$PROD_DB_HOST/$PROD_DB_NAME (read only), $src_size, PostgreSQL $src_ver"
 fi
-[[ -n "$PROD_DB_PASSWORD" ]] || { echo "no production password given"; exit 2; }
-
-prod_psql() { PGPASSWORD="$PROD_DB_PASSWORD" pg_tool psql -h "$PROD_DB_HOST" -U "$PROD_DB_USER" -d "$PROD_DB_NAME" "$@"; }
-src_size="$(prod_psql -Atc "SELECT pg_size_pretty(pg_database_size(current_database()))" 2>/dev/null || echo '?')"
-src_ver="$(prod_psql -Atc "SHOW server_version" 2>/dev/null || echo '?')"
 tgt_ver="$(target_psql -Atc "SHOW server_version" 2>/dev/null || echo 'ERR')"
 
-echo "source : $PROD_DB_USER@$PROD_DB_HOST/$PROD_DB_NAME (read only), $src_size, PostgreSQL $src_ver"
+echo "source : $src_desc"
 echo "target : $T_USER@$T_HOST:$T_PORT/$T_NAME (must be empty), PostgreSQL $tgt_ver"
 echo "client : $(command -v pg_dump >/dev/null 2>&1 && echo 'tools on this host' || echo "docker postgres:$PG_CLIENT_TAG")  (set PG_CLIENT_TAG when the source server is newer than ${PG_CLIENT_TAG%%-*})"
 [[ "$tgt_ver" != "ERR" ]] || { echo "cannot reach the pilot database: ask for it first (CREATE DATABASE $T_NAME), see README, 'Siapa menyediakan apa'"; exit 1; }
@@ -105,10 +120,17 @@ trap 'rm -rf "$WORK"' EXIT
 export PG_WORKDIR="$WORK"
 DUMP="$WORK/prod.dump"
 
-echo "dumping production ..."
-PGPASSWORD="$PROD_DB_PASSWORD" pg_tool pg_dump -h "$PROD_DB_HOST" -U "$PROD_DB_USER" -d "$PROD_DB_NAME" -Fc --no-owner --no-privileges -f "$DUMP"
+if [[ -n "$FROM_DUMP" ]]; then
+  # A private copy: the share stays read-only for this script, and the client container never mounts the production folder.
+  echo "copying the dump file to a private temp folder ..."
+  cp "$FROM_DUMP" "$DUMP"
+  pg_tool pg_restore --list "$DUMP" >/dev/null || { echo "REFUSED: pg_restore cannot read $FROM_DUMP (not a custom-format dump, or a newer PostgreSQL than PG_CLIENT_TAG=$PG_CLIENT_TAG)"; exit 1; }
+else
+  echo "dumping production ..."
+  PGPASSWORD="$PROD_DB_PASSWORD" pg_tool pg_dump -h "$PROD_DB_HOST" -p "${PROD_DB_PORT:-5432}" -U "$PROD_DB_USER" -d "$PROD_DB_NAME" -Fc --no-owner --no-privileges -f "$DUMP"
+  unset PROD_DB_PASSWORD
+fi
 echo "dump: $(du -h "$DUMP" | cut -f1). restoring into the pilot ..."
-unset PROD_DB_PASSWORD
 
 # A restore into a managed instance prints a few errors that change nothing (settings an older server does not know, COMMENTs on objects the pilot user does not own). Those are
 # listed and tolerated; ANY other error stops the script, because a half-restored copy must not be mistaken for a good one.
@@ -131,4 +153,4 @@ echo "   restored ($harmless harmless message(s) ignored)"
 
 neutralise
 echo "done. rows in contracts: $(target_psql -Atc 'SELECT count(*) FROM contracts')"
-echo "The dump file was deleted. The pilot database holds PRODUCTION DATA: treat it like production, and drop it when the pilot is over."
+echo "The private temp copy of the dump was deleted (a file read with --from-dump or --from-latest-backup was only read, never changed). The pilot database holds PRODUCTION DATA: treat it like production, and drop it when the pilot is over."
