@@ -506,7 +506,7 @@ export default function ClaimMutuPage() {
   return (
     <Layout>
       <StitchFields>
-        <div className="space-y-6">
+        <div className="space-y-4 min-[1600px]:space-y-6">
           {error && (
             <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
               {error}

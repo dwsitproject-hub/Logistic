@@ -143,7 +143,7 @@ export default function Customer360CompanyPage() {
 
   return (
     <Layout>
-      <div className="p-6 space-y-6">
+      <div className="p-6 space-y-4 min-[1600px]:space-y-6">
 
         {/* ── Section 1: Search ── */}
         <Card>

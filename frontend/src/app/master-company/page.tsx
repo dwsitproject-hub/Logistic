@@ -232,7 +232,7 @@ export default function MasterCompanyPage() {
   return (
     <Layout>
       <StitchFields>
-        <div className="space-y-6">
+        <div className="space-y-4 min-[1600px]:space-y-6">
           <MasterKpis items={kpis} />
 
           <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">

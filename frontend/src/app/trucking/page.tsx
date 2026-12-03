@@ -3870,7 +3870,7 @@ function TruckingPageContent() {
   return (
     <Layout>
       <StitchFields>
-      <div className="space-y-6">
+      <div className="space-y-4 min-[1600px]:space-y-6">
         {/* Section 1: Global Filters */}
         <HeaderFilterSlot>
           <PerformanceContractDateControl

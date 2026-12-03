@@ -276,7 +276,7 @@ export default function FinancePage() {
 
   return (
     <Layout>
-      <div className="space-y-6">
+      <div className="space-y-4 min-[1600px]:space-y-6">
         <div className="flex items-center justify-between gap-4">
           <div>
             <p className="text-gray-600">Payment status and financial tracking</p>
