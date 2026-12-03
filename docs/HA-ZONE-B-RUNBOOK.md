@@ -92,20 +92,17 @@ Skrip produksi (`deploy-prod-backend.sh` dengan `DEPLOY_ALLOW_HOST=1`, `deploy-p
 - [x] Rute NAS di host backend Zone B (172.28.96.51), diperiksa 2026-12-03: bridge Docker aktif di `172.30.0.0/16` (klon TAS/DHM), tetapi `/etc/netplan/60-klip-nas-route.yaml` (rute `172.30.1.94/32`) dan `61-office-via-gateway.yaml` (rute `172.30.1.0/24` sampai `/17` lewat `172.28.111.253`) membuat NAS dan jaringan kantor tetap lewat `eth0`; hanya `172.30.0.0/24` tinggal di bridge. Permanen (netplan). `NAS-OK`, `RDS-SIT-OK`. Host ini juga menjalankan sekitar 28 kontainer klon aplikasi lain dan seluruh share `APPs` ter-mount di `/mnt/synology-apps` (folder produksi KLIP terlihat): `.env` Zone B wajib menunjuk folder SIT.
 - [ ] Zone B bisa menjangkau: endpoint RDS (port 5432), Synology `172.30.1.94` (folder SIT selama uji), relay SMTP, internet keluar (Anthropic API).
 - [ ] **`.env` Zone B saat ini adalah klon PRODUKSI** (diperiksa 2026-12-03 di 172.28.96.51): `/opt/klip/.env` dan `backend/.env` berisi `DB_HOST=pgm-d9jn3khh0b3907w4...` (RDS produksi), `KLIP_ENV=prod`, `KLIP_UPLOAD_MOUNT=/mnt/synology-apps/dev/KLIP`; `backend/.env` juga masih memuat `KLIP_SAP_IMPORT_MOUNT` lama (`/mnt/synology/dev/KLIP/IMPORT DATA/LOGISTICS REPORT`) yang berbeda dari `.env`. `/opt/klip` di `main` cc01b769 (lebih lama dari origin/main). Selama uji SIT, **kedua berkas diganti dengan milik backend SIT** (simpan yang lama sebagai `*.prod-clone`, jangan dihapus), dan **backend tidak boleh dijalankan sebelum itu** (mengarah ke database dan folder produksi).
-- [ ] `backend/.env` Zone B (setelah diganti dengan milik SIT) ditambah:
+- [ ] **Pasang `.env` SIT di Zone B dengan `docs/scripts/zone-b-install-sit-env.sh`** (panduan langkah demi langkah: `docs/HA-ZONE-B-ENV-GUIDE.md`). Skrip menolak berjalan di host selain Zone B, memeriksa bahwa berkas berasal dari SIT (bukan RDS produksi, bukan `KLIP_ENV=prod`), menyimpan berkas lama sebagai `*.before-sit-<waktu>`, dan menambahkan pengaturan Zone B ke `backend/.env`:
   ```
   KLIP_NODE_NAME=klip-be-b
   SCHEDULER_ENABLED=false          # node pasif, sampai Fase 5
   SKIP_DB_MIGRATIONS=true
-  SESSION_STORE=memory             # sama dengan Zone A sampai Fase 3
   TRUST_PROXY=1
-  SAP_STARTUP_STALE_MINUTES=30     # juga di Zone A saat cutover
-  SHUTDOWN_DRAIN_MS=3000
-  SHUTDOWN_FORCE_MS=20000
+  SAP_STARTUP_STALE_MINUTES=30     # juga di node A saat cutover
   BACKEND_API_ONLY=true
-  DB_POOL_MAX=20                   # lihat batas koneksi di bawah
   ```
-  Di Zone A (`ECS-DB`) tambahkan `KLIP_NODE_NAME=klip-be-a` saja, saat deploy berikutnya.
+  Tidak diatur oleh skrip, dengan alasan: `SESSION_STORE` (bawaan kode = Postgres, yang dibutuhkan dua node; SIT tidak menyetelnya), `SHUTDOWN_DRAIN_MS`/`SHUTDOWN_FORCE_MS` (compose backend belum punya `stop_grace_period`, sedangkan bawaan Docker memotong di 10 detik, jadi nilai 3000/20000 akan terpotong; ditambahkan bersama `stop_grace_period: 30s` pada saat cutover), `DB_POOL_MAX` (menunggu angka `max_connections`, lihat butir berikut).
+  Di node A (backend SIT, lalu `ECS-DB`) tambahkan `KLIP_NODE_NAME=klip-be-a` saja, saat deploy berikutnya.
 - [ ] **Anggaran koneksi:** RDS dipakai 18 aplikasi. Hitung `max_connections` dikurangi pemakaian sekarang (`diag-ha-state.cjs` bagian 5), lalu tentukan `DB_POOL_MAX` per node. Dua node dengan 40 = 80 koneksi.
 - [ ] Bandingkan sidik jari rahasia antar zona: `printf %s "$JWT_SECRET" | sha256sum | cut -c1-12` di kedua host harus sama (tulis nilai tidak, hanya sidik jari).
 - Kembali: tidak ada yang berubah di produksi.
