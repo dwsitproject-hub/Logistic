@@ -10,7 +10,9 @@
    * tailwind.config instead of undoing it.
    */
   html {
-    font-size: 90%;
+    /* Two sizes smaller than the earlier 90%, same as COD (Ryan's screen is 1920 px at 125% = 1536 CSS px, so it lands on
+       this rule, not the 1600px one below). To go back, set it to 90%. */
+    font-size: 78%;
   }
 
   /*
