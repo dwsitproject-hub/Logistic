@@ -1,11 +1,11 @@
 'use client'
 
-import { ArrowDownUp, ArrowDown, ArrowUp, CalendarDays, Columns3, Download, Filter, ReceiptText, Search, X } from 'lucide-react'
+import { ArrowDownUp, ArrowDown, ArrowUp, CalendarDays, Columns3, Download, Filter, MapPin, ReceiptText, Search, Ship, UserRound, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { COLUMNS, DEFAULT_VISIBLE } from '@/components/documents/columns'
 import { DocumentDrawer } from '@/components/documents/DocumentDrawer'
 import { TandaTerimaModal } from '@/components/documents/TandaTerimaModal'
-import { ErrorNote, PageSize, Pager, Spinner, usePreference, useToast } from '@/components/ui'
+import { ErrorNote, FilterSelect, PageSize, Pager, Spinner, usePreference, useToast } from '@/components/ui'
 import { apiData, errorMessage, isAbort, toQuery, type QueryValue } from '@/lib/api'
 import { DOCUMENT_LABELS, DOCUMENT_TYPES, headerLines, isDocumentType, type DocumentType } from '@/lib/documentTypes'
 import { saveDocumentsExcel } from '@/lib/documentsExcel'
@@ -400,25 +400,24 @@ export default function DocumentsPage() {
               onChange={(e) => setSearchInput(e.target.value)}
             />
           </div>
-          <span className="datesel" title="Contract date">
-            <CalendarDays aria-hidden />
-            <select
-              className="select"
-              aria-label="Contract date"
-              value={filters.preset}
-              onChange={(e) => {
-                const preset = e.target.value as DatePreset
-                const r = presetRange(filters.preset) || { dateFrom: '', dateTo: '' }
-                setF(preset === 'custom' ? { preset, from: filters.from || r.dateFrom, to: filters.to || r.dateTo } : { preset })
-              }}
-            >
-              {DATE_PRESETS.map(([k, l]) => (
-                <option key={k} value={k}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </span>
+          <FilterSelect
+            icon={CalendarDays}
+            title="Contract date"
+            className="select"
+            aria-label="Contract date"
+            value={filters.preset}
+            onChange={(e) => {
+              const preset = e.target.value as DatePreset
+              const r = presetRange(filters.preset) || { dateFrom: '', dateTo: '' }
+              setF(preset === 'custom' ? { preset, from: filters.from || r.dateFrom, to: filters.to || r.dateTo } : { preset })
+            }}
+          >
+            {DATE_PRESETS.map(([k, l]) => (
+              <option key={k} value={k}>
+                {l}
+              </option>
+            ))}
+          </FilterSelect>
           {filters.preset === 'custom' ? (
             <div className="daterange">
               <input className="input" type="date" aria-label="From" value={filters.from} onChange={(e) => setF({ from: e.target.value })} />
@@ -427,30 +426,30 @@ export default function DocumentsPage() {
               {rangeError ? <span className="hint" role="alert">{rangeError}</span> : null}
             </div>
           ) : null}
-          <select className="select" aria-label="Region/Plant" value={filters.plant} onChange={(e) => setF({ plant: e.target.value })}>
+          <FilterSelect icon={MapPin} aria-label="Region/Plant" value={filters.plant} onChange={(e) => setF({ plant: e.target.value })}>
             <option value="">Region/Plant: All</option>
             {plantChoices.map((p) => (
               <option key={p} value={p}>
                 {plantLabel(p)}
               </option>
             ))}
-          </select>
-          <select className="select" aria-label="Created by" value={filters.createdBy} onChange={(e) => setF({ createdBy: e.target.value })} title="The SAP user who created the PO">
+          </FilterSelect>
+          <FilterSelect icon={UserRound} aria-label="Created by" value={filters.createdBy} onChange={(e) => setF({ createdBy: e.target.value })} title="The SAP user who created the PO">
             <option value="">Created by: All</option>
             {creatorChoices.map((c) => (
               <option key={c.userId} value={c.userId}>
                 {c.name}
               </option>
             ))}
-          </select>
-          <select className="select" aria-label="Incoterm" value={filters.incoterm} onChange={(e) => setF({ incoterm: e.target.value })}>
+          </FilterSelect>
+          <FilterSelect icon={Ship} aria-label="Incoterm" value={filters.incoterm} onChange={(e) => setF({ incoterm: e.target.value })}>
             <option value="">Incoterm: All</option>
             {options.incoterms.map((p) => (
               <option key={p} value={p}>
                 {p}
               </option>
             ))}
-          </select>
+          </FilterSelect>
           <button className={`btn${moreOpen ? '' : ' ghost'}`} type="button" onClick={() => setMoreOpen((v) => !v)} aria-expanded={moreOpen}>
             <Filter aria-hidden />
             More filters

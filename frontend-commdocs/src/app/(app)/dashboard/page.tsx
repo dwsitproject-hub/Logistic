@@ -4,7 +4,8 @@ import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { CompletenessRows } from '@/components/dashboard/CompletenessRows'
 import { CreatorTable, type CreatorPayload } from '@/components/dashboard/CreatorTable'
-import { ErrorNote, Spinner } from '@/components/ui'
+import { CalendarDays } from 'lucide-react'
+import { ErrorNote, FilterSelect, Spinner } from '@/components/ui'
 import { apiData, errorMessage, isAbort, toQuery } from '@/lib/api'
 import { DOCUMENT_LABELS, DOCUMENT_TYPES, SHIPMENT_DOCS_LABEL } from '@/lib/documentTypes'
 import { datePresetOptions, pct, plantLabel, plural, poUploaded, presetRange, type DatePreset } from '@/lib/format'
@@ -112,13 +113,13 @@ export default function DashboardPage() {
           <p>How complete the documents are, by plant, by SAP user or by document, by contract date.</p>
         </div>
         <div className="actions">
-          <select className="select" aria-label="Period" value={period} onChange={(e) => setPeriod(e.target.value as DatePreset)}>
+          <FilterSelect icon={CalendarDays} title="Contract date" aria-label="Contract date" value={period} onChange={(e) => setPeriod(e.target.value as DatePreset)}>
             {PERIODS.map(([k, l]) => (
               <option key={k} value={k}>
-                Contract date: {l}
+                {l}
               </option>
             ))}
-          </select>
+          </FilterSelect>
         </div>
       </div>
       <ErrorNote>{error}</ErrorNote>

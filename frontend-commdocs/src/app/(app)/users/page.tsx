@@ -1,8 +1,8 @@
 'use client'
 
-import { KeyRound, Pencil, Plus, Save, Search, Send, Upload, UserCheck, UserPlus, UserX } from 'lucide-react'
+import { CircleDot, KeyRound, Pencil, Plus, Save, Search, Send, ShieldCheck, Upload, UserCheck, UserPlus, UserX } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ErrorNote, Modal, PageSize, Pager, Spinner, usePreference, useToast } from '@/components/ui'
+import { ErrorNote, FilterSelect, Modal, PageSize, Pager, Spinner, usePreference, useToast } from '@/components/ui'
 import { BulkUsersModal } from '@/components/BulkUsersModal'
 import { NewRoleModal } from '@/components/NewRoleModal'
 import { apiData, apiJson, errorMessage } from '@/lib/api'
@@ -136,20 +136,20 @@ export default function UsersPage() {
             <Search aria-hidden />
             <input className="input" placeholder="Search name or email" aria-label="Search name or email" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
-          <select className="select" aria-label="Role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
+          <FilterSelect icon={ShieldCheck} aria-label="Role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
             <option value="">Role: All</option>
             {roles.map((r) => (
               <option key={r.id} value={r.role_name}>
                 {roleLabel(r)}
               </option>
             ))}
-          </select>
-          <select className="select" aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as '' | Status)}>
+          </FilterSelect>
+          <FilterSelect icon={CircleDot} aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as '' | Status)}>
             <option value="">Status: All</option>
             <option value="active">Active</option>
             <option value="pending">Invitation pending</option>
             <option value="inactive">Inactive</option>
-          </select>
+          </FilterSelect>
         </div>
         <ErrorNote>{error}</ErrorNote>
         <div className="tbl-wrap">
