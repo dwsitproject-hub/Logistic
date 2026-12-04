@@ -94,7 +94,10 @@ ports=()
 if [[ "$ROLE" == "be" ]]; then ports+=("$(val PILOT_BE1_PORT)" "$(val PILOT_BE2_PORT)" "$(val PILOT_MAILPIT_PORT)"); else ports+=("$(val PILOT_FE_PORT)"); fi
 for p in "${ports[@]}"; do
   [[ -z "$p" ]] && continue
-  if ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${p}\$"; then fail "port $p is already listening"; else ok "port $p is free"; fi
+  if ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${p}\$"; then
+    # a re-run (release.sh again) finds the pilot's OWN containers on its ports: that is not a clash
+    if docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null | grep -E "^klip-pilot-" | grep -Eq "[:.]${p}->"; then ok "port $p is held by the pilot's own container (re-run)"; else fail "port $p is already listening"; fi
+  else ok "port $p is free"; fi
 done
 
 echo "== Docker subnet does not clash with a route of this server"
@@ -103,7 +106,10 @@ if [[ "$subnet" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\.0/24$ ]]; then
   prefix="${BASH_REMATCH[1]}"
   first="${prefix%%.*}"; second="$(echo "$prefix" | cut -d. -f2)"
   if [[ "$first" == "172" && "$second" -ge 16 && "$second" -le 31 ]]; then fail "$subnet is inside 172.16.0.0/12 (the VPC range)"; else ok "$subnet is outside 172.16.0.0/12"; fi
-  if ip route 2>/dev/null | grep -Eq "^${prefix//./\\.}\."; then fail "a route or Docker network on this server already uses $prefix.x: pick another /24"; else ok "no route uses $prefix.x"; fi
+  if ip route 2>/dev/null | grep -Eq "^${prefix//./\\.}\."; then
+    # the pilot's own network (a re-run) is not a clash
+    if docker network inspect klip-pilot_klip-pilot --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null | grep -Fq "$subnet"; then ok "$subnet is the pilot's own Docker network (re-run)"; else fail "a route or Docker network on this server already uses $prefix.x: pick another /24"; fi
+  else ok "no route uses $prefix.x"; fi
 else
   fail "KLIP_PILOT_SUBNET '$subnet' must look like 192.168.251.0/24"
 fi

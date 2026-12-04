@@ -4,6 +4,32 @@ Dibuat 2026-12-03. Keputusan Ryan: **Zone B langsung memakai RDS Apsara yang sam
 
 Tanda: **[kode]** terbukti dari kode, **[skrip]** dari skrip deploy yang ada, **[konfirmasi]** harus dijawab infra atau Ryan, **[belum teruji]** belum pernah dijalankan dengan Postgres sungguhan.
 
+## 0c. Hasil pilot Zone B (2026-12-03/04), terukur pada Docker dan PostgreSQL sungguhan
+
+Lingkungan: pilot `klip-pilot` (kit `deploy/zone-b-pilot/`, branch `ha` de43a3ee). Frontend 172.28.96.50:8083, dua backend `klip-pilot-be-1/2` di 172.28.96.51 (:15051, :15052), database `klip_pilot` di RDS staging (PostgreSQL 18.6), isinya salinan cadangan harian produksi 2026-12-03 03:15 (21.336 kontrak, dibersihkan: `integration_settings`, sesi, tautan sekali pakai, antrean webhook KMAPS). Semua integrasi, impor SAP, dan SSO mati; email ke Mailpit.
+
+| Uji | Hasil |
+|---|---|
+| `ha-check.cjs` (kesehatan dua backend, hanya API, `HEAD /health` frontend, sesi lintas node, 20 permintaan lewat nginx) | **14 lulus, 0 gagal** |
+| Satu backend dimatikan saat 80 permintaan mengalir lewat frontend (be-1 lalu be-2) | **80 dari 80** untuk keduanya; **40 dari 40** saat be-1 sudah mati |
+| Pemilik jadwal (kunci penasihat Postgres) | tepat satu node menjalankan jadwal; peralihan **11 detik** (be-1 mati, be-2 ambil alih) dan **7 detik** (be-2 mati, be-1 ambil alih) |
+| Email pengingat ETA dengan dua node (jadwal dimajukan sementara) | **1 email** di Mailpit (355 kontrak, 10 penerima), dikirim satu node; node lain menjadwalkan tetapi tidak mengirim |
+| Koneksi database aplikasi diputus paksa (6 koneksi) | kesehatan dan 20 permintaan tetap 200; **masuk dan sesi lintas node tetap berfungsi tanpa restart** (14 lulus). Pendengar cache kedua node tersambung ulang dalam **5 detik** (dan membuang semua cache saat tersambung ulang); pemilik jadwal be-1 kehilangan kunci dan **be-2 mengambil alih dalam 7 detik**, tepat satu pemimpin sesudahnya |
+| UI dari PC lewat terowongan SSH (`localhost:8083`, port 8083 diblokir dari kantor, tanpa terowongan `ERR_CONNECTION_TIMED_OUT`) | masuk, Contract Performance tampil (1.171 kontrak), ubah data di Shipments tersimpan; log kedua node seimbang (159 baris masing-masing per 10 menit) |
+| Penggantian bergulir (`up -d --force-recreate` satu per satu) | kedua node kembali `healthy`, tanpa permintaan gagal |
+| Host backend dimulai ulang oleh infra (pemeliharaan) | database utuh (21.336 kontrak); kontainer berhenti bersih dan harus dinyalakan dengan tangan (catatan 5) |
+
+### Temuan yang mengubah kit atau rencana
+1. **Cadangan harian produksi tidak ada di NAS.** Cron di ECS-DB Zona A (`15 3 * * *`, `REQUIRE_MOUNT=0`) menulis ke `/opt/klip-db/backups` di disk lokal host yang sama dengan aplikasi (31 dump, ~4,6 GB, 182 MB per dump). `dev/KLIP/` di NAS hanya berisi unggahan. Akibatnya salinan dilakukan dengan `scp` dari Zona A lalu `copy-db.sh --from-dump`. **Risiko di luar pilot:** bila disk itu rusak, aplikasi dan cadangannya hilang bersama. Cron sebaiknya menulis ke NAS atau menyalin dump ke sana.
+2. **Klien PostgreSQL harus versi 18** (server 18.6). `pg_restore` host yang lebih tua menolak dump (`unsupported version (1.16)`). `_pg.sh` kini memilih kontainer `postgres:18-alpine` bila alat host lebih lama.
+3. **`release.sh` tidak bisa dijalankan dua kali** selama kontainer pilot hidup: `preflight.sh` menganggap port 15051, 15052, 18025 dan subnet 192.168.251.0/24 bentrok dengan kontainer pilot sendiri. Diperbaiki di `preflight.sh` (kontainer `klip-pilot-*` dan jaringan `klip-pilot_klip-pilot` dikecualikan); belum di-commit. Sampai itu, pasang ulang dengan `docker compose -p klip-pilot ... up -d --no-build --no-deps --force-recreate backend-N`.
+4. **`docker start` tidak memakai `pilot.env` yang baru.** Kontainer yang dinyalakan ulang membawa lingkungan lamanya; hanya `--force-recreate` membaca ulang. Itu sebabnya be-2 masih membawa jadwal sementara setelah be-1 bersih.
+5. **Kontainer `unless-stopped` yang dihentikan sebelum pemeliharaan tidak menyala lagi sendiri** setelah host hidup. Pada produksi ini harus masuk daftar pemeriksaan pasca-pemeliharaan.
+6. Host Zone B bukan kosong: sekitar 28 kontainer klon aplikasi lain dan `/mnt/synology-apps` ter-mount. Pilot tidak menyentuhnya, tetapi infra perlu tahu bahwa klon bisa menjalankan pekerjaan terjadwal terhadap sumber produksi.
+
+### Yang belum dibuktikan oleh pilot
+(a) frontend Zona A salinan (172.28.85.50) dengan nginx HA menghadap kedua backend pilot; (b) backend salinan Zona A (menunggu infra) dan jalur ALB. Juga belum: unggahan berkas lintas node (butuh folder NAS khusus pilot), cache halaman per node (Redis belum dibangun), dan akses UI dari PC lewat jaringan kantor.
+
 ## 0b. Pembaruan 2026-12-03 (sore): lingkungan uji = pilot salinan produksi, bukan SIT
 
 **Informasi dari admin infra (disampaikan Ryan):** uji tidak memakai SIT, tetapi **salinan produksi Zona A**, sehingga perlu **satu lingkungan lagi**. Itu persis "Zone B pilot recipe" Guideline v4, dan kitnya sudah ada di `deploy/zone-b-pilot/` (README di sana berisi langkah dan daftar "siapa menyediakan apa"). **Bagian 0a di bawah digantikan untuk Fase 2 sampai 5**; Fase 1 terhadap SIT tetap sah sebagai bukti dua node (lihat 0a, tidak diulang).
