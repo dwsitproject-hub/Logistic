@@ -112,7 +112,7 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 export type DatePreset = 'ytd' | 'last30' | 'last90' | `y${number}` | 'custom'
 
 /** The earliest calendar year offered (POs of 2024 live in the archive table). */
-export const FIRST_PRESET_YEAR = 2023
+export const FIRST_PRESET_YEAR = 2024
 
 /** Calendar years offered after "This year": last year back to FIRST_PRESET_YEAR. */
 export function presetYears(today = new Date()): number[] {

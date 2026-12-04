@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowDownUp, ArrowDown, ArrowUp, Columns3, Download, Filter, ReceiptText, Search, X } from 'lucide-react'
+import { ArrowDownUp, ArrowDown, ArrowUp, CalendarDays, Columns3, Download, Filter, ReceiptText, Search, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { COLUMNS, DEFAULT_VISIBLE } from '@/components/documents/columns'
 import { DocumentDrawer } from '@/components/documents/DocumentDrawer'
@@ -400,22 +400,25 @@ export default function DocumentsPage() {
               onChange={(e) => setSearchInput(e.target.value)}
             />
           </div>
-          <select
-            className="select"
-            aria-label="Contract date"
-            value={filters.preset}
-            onChange={(e) => {
-              const preset = e.target.value as DatePreset
-              const r = presetRange(filters.preset) || { dateFrom: '', dateTo: '' }
-              setF(preset === 'custom' ? { preset, from: filters.from || r.dateFrom, to: filters.to || r.dateTo } : { preset })
-            }}
-          >
-            {DATE_PRESETS.map(([k, l]) => (
-              <option key={k} value={k}>
-                Contract date: {l}
-              </option>
-            ))}
-          </select>
+          <span className="datesel" title="Contract date">
+            <CalendarDays aria-hidden />
+            <select
+              className="select"
+              aria-label="Contract date"
+              value={filters.preset}
+              onChange={(e) => {
+                const preset = e.target.value as DatePreset
+                const r = presetRange(filters.preset) || { dateFrom: '', dateTo: '' }
+                setF(preset === 'custom' ? { preset, from: filters.from || r.dateFrom, to: filters.to || r.dateTo } : { preset })
+              }}
+            >
+              {DATE_PRESETS.map(([k, l]) => (
+                <option key={k} value={k}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </span>
           {filters.preset === 'custom' ? (
             <div className="daterange">
               <input className="input" type="date" aria-label="From" value={filters.from} onChange={(e) => setF({ from: e.target.value })} />

@@ -78,7 +78,7 @@ describe('dates', () => {
     expect(presetRange('ytd', today)).toEqual({ dateFrom: '2026-01-01', dateTo: '2026-10-26' })
     expect(presetRange('y2025', today)).toEqual({ dateFrom: '2025-01-01', dateTo: '2025-12-31' })
     expect(presetRange('y2024', today)).toEqual({ dateFrom: '2024-01-01', dateTo: '2024-12-31' })
-    expect(datePresetOptions(today).map((o) => o[0])).toEqual(['ytd', 'last30', 'last90', 'y2025', 'y2024', 'y2023'])
+    expect(datePresetOptions(today).map((o) => o[0])).toEqual(['ytd', 'last30', 'last90', 'y2025', 'y2024'])
     expect(presetRange('last30', today)?.dateFrom).toBe('2026-09-26')
     expect(presetRange('custom', today)).toBeNull()
   })
