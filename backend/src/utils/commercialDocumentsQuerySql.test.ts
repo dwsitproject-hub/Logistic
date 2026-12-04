@@ -7,7 +7,7 @@ import {
   commercialCompletenessPct,
   COMMERCIAL_DOCUMENT_SLOT_COUNT,
 } from './commercialDocumentsQuerySql';
-import { buildCommercialDocumentsCompletenessByCreatorQuery } from './commercialDocumentsQuerySql';
+import { buildCommercialDocumentsCompletenessByCreatorQuery, buildCommercialDocumentsListQuery as buildListForArchive, COMMERCIAL_ARCHIVE_BEFORE } from './commercialDocumentsQuerySql';
 
 /** The slots of a PO: 12 for a shipment PO (the BL / SI uploaded in KLIP is the twelfth), 11 for any other. */
 const SLOTS = "(CASE WHEN UPPER(TRIM(COALESCE(e.transport_mode, ''))) IN ('SEA', 'MIX') THEN 12 ELSE 11 END)";
@@ -306,5 +306,25 @@ describe('commercialDocuments Shipment Docs card basis', () => {
     expect(base).toContain("UPPER(TRIM(COALESCE(cr.transport_mode, ''))) IN ('SEA', 'MIX')");
     const summary = buildCommercialDocumentsSummaryQuery({}).sql;
     expect(summary).toContain("COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(e.transport_mode, ''))) IN ('SEA', 'MIX'))::int AS total_shipment_docs");
+  });
+});
+
+describe('POs of earlier years (commercial_po_archive)', () => {
+  it('adds the archive after the live rows when the date range may reach it, keeping the columns of contract_rows', () => {
+    const { sql } = buildListForArchive({ dateFrom: '2024-01-01', dateTo: '2024-12-31' });
+    expect(sql).toContain('FROM commercial_po_archive a');
+    expect(sql).toContain('enriched_live AS (');
+    expect(sql).toContain('SELECT * FROM enriched_live');
+    expect(sql).toContain('SELECT * FROM enriched_archive');
+    // a PO that contracts already holds is not repeated
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM contracts c2');
+  });
+  it('adds it when there is no start date, and leaves the query as it was when the range starts on or after the archive cut-off', () => {
+    expect(buildListForArchive({ dateTo: '2026-12-31' }).sql).toContain('commercial_po_archive');
+    for (const dateFrom of [COMMERCIAL_ARCHIVE_BEFORE, '2026-01-01']) {
+      const { sql } = buildListForArchive({ dateFrom, dateTo: '2026-12-31' });
+      expect(sql).not.toContain('commercial_po_archive');
+      expect(sql).toContain('enriched AS (');
+    }
   });
 });
