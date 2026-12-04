@@ -67,15 +67,18 @@ export function num(value: number | string | null | undefined): string {
 }
 
 /**
- * Unit / Total Price cell: the number alone when the row is in IDR (the column header says IDR, as in KLIP); a row in another
- * currency keeps its code so the header does not mislabel it.
+ * Unit / Total Price: the amount and the currency code of the row (a blank currency is IDR). The code is always shown in the value, never in the column header,
+ * because the rows are not all in the same currency (USD, MYR, IDR).
  */
-export function priceCell(value: number | null | undefined, currency: string | null | undefined): string {
+export function priceParts(value: number | null | undefined, currency: string | null | undefined): { amount: string; currency: string } | null {
   const n = Number(value)
-  if (value === null || value === undefined || !Number.isFinite(n)) return '-'
-  const formatted = n.toLocaleString('en-US', { maximumFractionDigits: 0 })
-  const cur = (String(currency || '').trim() || 'IDR').toUpperCase()
-  return cur === 'IDR' ? formatted : `${formatted} ${cur}`
+  if (value === null || value === undefined || !Number.isFinite(n)) return null
+  return { amount: n.toLocaleString('en-US', { maximumFractionDigits: 0 }), currency: (String(currency || '').trim() || 'IDR').toUpperCase() }
+}
+
+export function priceCell(value: number | null | undefined, currency: string | null | undefined): string {
+  const p = priceParts(value, currency)
+  return p ? `${p.amount} ${p.currency}` : '-'
 }
 
 /** Percentage to one decimal. */
@@ -105,7 +108,28 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 }
 
 /** Date ranges offered by the Contract date filter. */
-export type DatePreset = 'ytd' | 'last30' | 'last90' | 'lastYear' | 'all' | 'custom'
+/** 'yYYYY' is one calendar year (e.g. 'y2024'). There is no "all dates": a range across years makes the list slow. */
+export type DatePreset = 'ytd' | 'last30' | 'last90' | `y${number}` | 'custom'
+
+/** The earliest calendar year offered (POs of 2024 live in the archive table). */
+export const FIRST_PRESET_YEAR = 2024
+
+/** Calendar years offered after "This year": last year back to FIRST_PRESET_YEAR. */
+export function presetYears(today = new Date()): number[] {
+  const out: number[] = []
+  for (let y = today.getFullYear() - 1; y >= FIRST_PRESET_YEAR; y--) out.push(y)
+  return out
+}
+
+/** The dropdown choices of the Contract date filter (without "Custom range"). */
+export function datePresetOptions(today = new Date()): Array<[DatePreset, string]> {
+  return [
+    ['ytd', 'This year'],
+    ['last30', 'Last 30 days'],
+    ['last90', 'Last 90 days'],
+    ...presetYears(today).map((y): [DatePreset, string] => [`y${y}`, String(y)]),
+  ]
+}
 
 export function presetRange(preset: DatePreset, today = new Date()): { dateFrom: string; dateTo: string } | null {
   const y = today.getFullYear()
@@ -121,14 +145,22 @@ export function presetRange(preset: DatePreset, today = new Date()): { dateFrom:
       return { dateFrom: back(30), dateTo: isoDate(today) }
     case 'last90':
       return { dateFrom: back(90), dateTo: isoDate(today) }
-    case 'lastYear':
-      return { dateFrom: `${y - 1}-01-01`, dateTo: `${y - 1}-12-31` }
-    case 'all':
-      // The API defaults an empty range to this year, so "all" is an explicit wide range.
-      return { dateFrom: '2000-01-01', dateTo: `${y + 1}-12-31` }
-    default:
-      return null
+    default: {
+      const m = /^y(\d{4})$/.exec(preset)
+      return m ? { dateFrom: `${m[1]}-01-01`, dateTo: `${m[1]}-12-31` } : null
+    }
   }
+}
+
+/** POs before this date are in the archive; a range may not cross it (it joins two sources and is slow). Same date as the backend's COMMERCIAL_ARCHIVE_BEFORE. */
+export const ARCHIVE_CUTOFF = '2025-01-01'
+
+/** Why a custom range cannot be used, or '' when it is fine (or not complete yet). */
+export function customRangeError(from: string, to: string): string {
+  if (!from || !to) return ''
+  if (from > to) return 'The From date is after the To date.'
+  if (from < ARCHIVE_CUTOFF && to >= ARCHIVE_CUTOFF) return 'A custom range cannot cross 1 Jan 2025. Pick dates in 2024 or earlier, or from 1 Jan 2025 on.'
+  return ''
 }
 
 /** A Region/Plant name as it is shown anywhere in the app: in capitals (the stored value, which filters use, is left as it is). */

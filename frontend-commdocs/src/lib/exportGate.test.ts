@@ -10,7 +10,7 @@ describe('export gate', () => {
   })
   it('says what is missing', () => {
     expect(exportGate({ dateSet: true, others: [] }).hint).toMatch(/one more filter/)
-    expect(exportGate({ dateSet: false, others: ['Incoterm'] }).hint).toMatch(/All dates/)
+    expect(exportGate({ dateSet: false, others: ['Incoterm'] }).hint).toMatch(/Contract date/)
     expect(exportGate({ dateSet: false, others: [] }).hint).toMatch(/date.*and add one more/)
     expect(exportGate({ dateSet: true, others: ['Product'] }).hint).toBe('')
   })

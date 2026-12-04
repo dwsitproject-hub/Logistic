@@ -129,6 +129,9 @@ a { color: inherit; }
 .panel h3 { font-size: 0.875rem; padding: 0.875rem 1rem 0; }
 .filters { display: flex; gap: 0.625rem; flex-wrap: wrap; padding: 0.75rem; align-items: center; }
 .filters .input-ic { flex: 1 1 16.25rem; }
+.select-ic { position: relative; display: inline-flex; flex: 0 1 auto; }
+.select-ic > svg { position: absolute; left: 0.6875rem; top: 50%; transform: translateY(-50%); width: 1rem; height: 1rem; color: var(--ink-3); pointer-events: none; }
+.select-ic .select { padding-left: 2.125rem; }
 .filters .select { width: auto; min-width: 9.375rem; flex: 0 1 auto; }
 .daterange { display: flex; gap: 0.375rem; align-items: center; }
 .daterange .input { width: 9.375rem; }

@@ -1,8 +1,8 @@
 'use client'
 
-import { Download, Search } from 'lucide-react'
+import { Activity, CalendarDays, Download, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { ErrorNote, PageSize, Pager, Spinner, usePreference, useToast } from '@/components/ui'
+import { ErrorNote, FilterSelect, PageSize, Pager, Spinner, usePreference, useToast } from '@/components/ui'
 import { apiData, errorMessage, isAbort, toQuery } from '@/lib/api'
 import { AUDIT_GROUPS, auditGroupFilter, describeAudit, type AuditGroup } from '@/lib/audit'
 import { dateTime, isoDate, plural } from '@/lib/format'
@@ -129,20 +129,20 @@ export default function AuditPage() {
               onChange={(e) => setSearchInput(e.target.value)}
             />
           </div>
-          <select className="select" aria-label="Action" value={group} onChange={(e) => setGroup(e.target.value as AuditGroup)}>
+          <FilterSelect icon={Activity} aria-label="Action" value={group} onChange={(e) => setGroup(e.target.value as AuditGroup)}>
             {AUDIT_GROUPS.map(([k, l]) => (
               <option key={k} value={k}>
                 {k === 'all' ? 'Action: All' : l}
               </option>
             ))}
-          </select>
-          <select className="select" aria-label="Period" value={period} onChange={(e) => setPeriod(e.target.value)}>
+          </FilterSelect>
+          <FilterSelect icon={CalendarDays} aria-label="Period" value={period} onChange={(e) => setPeriod(e.target.value)}>
             {PERIODS.map(([k, l]) => (
               <option key={k} value={k}>
                 {l}
               </option>
             ))}
-          </select>
+          </FilterSelect>
         </div>
         <ErrorNote>{error}</ErrorNote>
         <div className="tbl-wrap">

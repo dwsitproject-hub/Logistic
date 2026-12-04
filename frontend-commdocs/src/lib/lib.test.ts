@@ -3,7 +3,7 @@ import { accessFor, homePath, navKeyForPath } from './access'
 import { fileNameFromDisposition, toQuery } from './api'
 import { auditGroupFilter, describeAudit } from './audit'
 import { allowsManyFiles, canonicalType, headerLines, documentKey, isB2bOrigin, slotsFor, typesDone, uploadProblem, versionsOf } from './documentTypes'
-import { ddmmyy, ddmmyyyy, pageList, parseDdMmYyyy, pct, presetRange, priceCell } from './format'
+import { customRangeError, datePresetOptions, ddmmyy, ddmmyyyy, pageList, parseDdMmYyyy, pct, presetRange, priceCell } from './format'
 import { toCsv } from './files'
 import { ssoErrorMessage } from './sso'
 import type { AuditEntry, DocumentFile, DocumentRow } from './types'
@@ -64,19 +64,30 @@ describe('dates', () => {
     expect(parseDdMmYyyy('2026-10-26')).toBeNull()
   })
 
+  it('a custom range may not cross 1 Jan 2025', () => {
+    expect(customRangeError('2024-03-01', '2024-12-31')).toBe('')
+    expect(customRangeError('2025-01-01', '2026-06-30')).toBe('')
+    expect(customRangeError('2024-12-01', '2025-01-15')).toMatch(/cannot cross/)
+    expect(customRangeError('2023-01-01', '2026-12-31')).toMatch(/cannot cross/)
+    expect(customRangeError('2025-05-01', '2025-04-01')).toMatch(/after/)
+    expect(customRangeError('', '2025-04-01')).toBe('')
+  })
+
   it('presets resolve to YYYY-MM-DD ranges', () => {
     const today = new Date(2026, 9, 26)
     expect(presetRange('ytd', today)).toEqual({ dateFrom: '2026-01-01', dateTo: '2026-10-26' })
-    expect(presetRange('lastYear', today)).toEqual({ dateFrom: '2025-01-01', dateTo: '2025-12-31' })
+    expect(presetRange('y2025', today)).toEqual({ dateFrom: '2025-01-01', dateTo: '2025-12-31' })
+    expect(presetRange('y2024', today)).toEqual({ dateFrom: '2024-01-01', dateTo: '2024-12-31' })
+    expect(datePresetOptions(today).map((o) => o[0])).toEqual(['ytd', 'last30', 'last90', 'y2025', 'y2024'])
     expect(presetRange('last30', today)?.dateFrom).toBe('2026-09-26')
     expect(presetRange('custom', today)).toBeNull()
   })
 })
 
 describe('numbers and pages', () => {
-  it('prices: number only in IDR, code kept otherwise', () => {
-    expect(priceCell(15690, 'IDR')).toBe('15,690')
-    expect(priceCell(15690, null)).toBe('15,690')
+  it('prices: the amount with its currency code, a blank currency is IDR', () => {
+    expect(priceCell(15690, 'IDR')).toBe('15,690 IDR')
+    expect(priceCell(15690, null)).toBe('15,690 IDR')
     expect(priceCell(820, 'usd')).toBe('820 USD')
     expect(priceCell(null, 'IDR')).toBe('-')
   })
@@ -205,7 +216,7 @@ describe('several files in one upload', () => {
 describe('table header on two lines', () => {
   it('breaks a label before its last word, sets a few by hand, and leaves a one-word label alone', () => {
     expect(headerLines('Contract Qty (kg)')).toEqual(['Contract Qty', '(kg)'])
-    expect(headerLines('Total Price (IDR)')).toEqual(['Total Price', '(IDR)'])
+    expect(headerLines('Total Price')).toEqual(['Total', 'Price'])
     expect(headerLines('Contract Date')).toEqual(['Contract', 'Date'])
     expect(headerLines('Contract Ext No')).toEqual(['Contract', 'Ext No'])
     expect(headerLines('Region/Plant')).toEqual(['Region/', 'Plant'])

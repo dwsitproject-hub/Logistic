@@ -1,7 +1,7 @@
 'use client'
 
-import { AlertCircle, Check, FolderOpen, Loader2, X } from 'lucide-react'
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { AlertCircle, Check, FolderOpen, Loader2, X, type LucideIcon } from 'lucide-react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { pageList } from '@/lib/format'
 
 export function Brand({ size = 18 }: { size?: number }) {
@@ -152,6 +152,18 @@ export function Pager({ page, pages, onPage }: { page: number; pages: number; on
         ›
       </button>
     </nav>
+  )
+}
+
+/** A filter dropdown with its icon inside the field, on the left (the same look as the search box). */
+export function FilterSelect({ icon: Icon, className = '', children, ...rest }: { icon: LucideIcon } & SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <div className="select-ic">
+      <Icon aria-hidden />
+      <select className={`select ${className}`.trim()} {...rest}>
+        {children}
+      </select>
+    </div>
   )
 }
 

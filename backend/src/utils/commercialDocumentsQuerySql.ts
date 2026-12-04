@@ -69,7 +69,86 @@ function sqlDocFlag(columnTypes: string[]): string {
   return `BOOL_OR(document_type IN (${list}))`;
 }
 
-export function buildCommercialDocumentsBaseCte(): string {
+/**
+ * commercial_po_archive (migration 278) holds the POs dated BEFORE this day; contracts holds the rest. A list whose date range starts on or after it cannot contain an
+ * archive row, so the archive is added to the base query only when the range may reach it, or when there is no start date. For every other list the query is exactly
+ * what it was before the archive existed.
+ */
+export const COMMERCIAL_ARCHIVE_BEFORE = '2025-01-01';
+
+/** The archive as a source of rows beside contracts: same columns as contract_rows, in the same order. */
+const ARCHIVE_ROWS_SQL = `
+      -- The POs of earlier years kept for COD only (commercial_po_archive, migration 278): no SAP data, no transport mode (so no Shipment Docs slot), closed. A PO that
+      -- contracts already holds is not repeated. The columns are those of contract_rows, in the same order.
+      SELECT
+        NULL::uuid AS id,
+        a.po_number AS contract_id,
+        COALESCE(NULLIF(TRIM(a.contract_ext_no), ''), a.po_number) AS contract_ext_no,
+        a.po_number,
+        NULL::varchar AS buyer,
+        a.supplier,
+        a.product,
+        a.incoterm,
+        a.contract_date,
+        a.quantity_ordered,
+        a.unit_price,
+        a.currency,
+        'ARCHIVE'::varchar AS status,
+        NULL::varchar AS transport_mode,
+        NULL::text AS company_name,
+        a.plant_site AS plant_site,
+        NULL::text AS b2b_flag,
+        a.b2b_reference_po AS contract_reference_po,
+        NULL::text AS import_status,
+        a.payment_due_date,
+        NULL::date AS dp_due_date,
+        NULL::date AS payoff_date,
+        NULL::numeric AS vessel_oa_budget,
+        NULL::numeric AS vessel_oa_actual,
+        NULL::numeric AS truck_oa_budget,
+        NULL::numeric AS truck_oa_actual,
+        NULL::jsonb AS latest_spd_data,
+        false AS is_open
+      FROM commercial_po_archive a
+      WHERE NOT EXISTS (SELECT 1 FROM contracts c2 WHERE NULLIF(TRIM(c2.po_number), '') = a.po_number)`;
+
+export function buildCommercialDocumentsBaseCte(scope: { dateFrom?: string | null } = {}): string {
+  const withArchive = !scope.dateFrom || String(scope.dateFrom) < COMMERCIAL_ARCHIVE_BEFORE;
+  // The archive joins AFTER the heavy part (contract_rows, enriched_live are the base query as it was). As a UNION ALL arm INSIDE contract_rows the same 18k-row list
+  // got 20 times slower (0.9 s to 14 s): the planner could no longer treat contract_rows as one sorted source.
+  const liveName = withArchive ? 'enriched_live' : 'enriched';
+  const archiveBlock = withArchive
+    ? `,
+    archive_rows AS (${ARCHIVE_ROWS_SQL}
+    ),
+    enriched_archive AS (
+      SELECT
+        ar.*,
+        false AS doc_shipment_docs,
+        COALESCE(df.doc_draft_contract, ldf.doc_draft_contract, false) AS doc_draft_contract,
+        COALESCE(df.doc_contract, ldf.doc_contract, false) AS doc_contract,
+        COALESCE(df.doc_addendum_contract, ldf.doc_addendum_contract, false) AS doc_addendum_contract,
+        COALESCE(df.doc_berita_acara, ldf.doc_berita_acara, false) AS doc_berita_acara,
+        COALESCE(df.doc_bea_cukai, ldf.doc_bea_cukai, false) AS doc_bea_cukai,
+        COALESCE(df.doc_sppb, ldf.doc_sppb, false) AS doc_sppb,
+        COALESCE(df.doc_sppd, ldf.doc_sppd, false) AS doc_sppd,
+        COALESCE(df.doc_delivery_order, ldf.doc_delivery_order, false) AS doc_delivery_order,
+        COALESCE(df.doc_invoice_fp_dp, ldf.doc_invoice_fp_dp, false) AS doc_invoice_fp_dp,
+        COALESCE(df.doc_invoice_fp_payoff, ldf.doc_invoice_fp_payoff, false) AS doc_invoice_fp_payoff,
+        COALESCE(df.doc_invoice_fp_full, ldf.doc_invoice_fp_full, false) AS doc_invoice_fp_full,
+        COALESCE(df.uploaded_count, ldf.uploaded_count, 0) AS uploaded_count
+      FROM archive_rows ar
+      LEFT JOIN doc_flags df ON df.po_number = NULLIF(TRIM(ar.po_number), '')
+      LEFT JOIN legacy_doc_flags ldf
+        ON ldf.contract_ext_no = ar.contract_ext_no
+       AND df.po_number IS NULL
+    ),
+    enriched AS (
+      SELECT * FROM enriched_live
+      UNION ALL
+      SELECT * FROM enriched_archive
+    )`
+    : '';
   const paymentDueRaw = sapPaymentRawExpr([
     `NULLIF(trim(latest_spd.data->'payment'->>'due_date_payment'), '')`,
     `NULLIF(trim(latest_spd.data->'raw'->>'Due Date Payment'), '')`,
@@ -254,7 +333,7 @@ export function buildCommercialDocumentsBaseCte(): string {
     ),
     klip_do_contracts AS (${COMMERCIAL_KLIP_DO_CONTRACTS_SQL}
     ),
-    enriched AS (
+    ${liveName} AS (
       SELECT
         cr.*,
         -- Only POs classified as a shipment (SEA / MIX), never trucking (LAND): the card's total counts the same POs, so N/total and the list after a click agree.
@@ -279,7 +358,7 @@ export function buildCommercialDocumentsBaseCte(): string {
       LEFT JOIN legacy_doc_flags ldf
         ON ldf.contract_ext_no = cr.contract_ext_no
        AND df.po_number IS NULL
-    )
+    )${archiveBlock}
   `;
 }
 
@@ -426,7 +505,7 @@ export function buildCommercialDocumentsListQuery(params: CommercialDocumentsLis
   if (params.completeness === 'empty') where.push(`(${uploadedTypesExpr()}) = 0`);
 
   const whereSql = where.join(' AND ');
-  const base = buildCommercialDocumentsBaseCte();
+  const base = buildCommercialDocumentsBaseCte(params);
 
   const countSql = `
     ${base}
@@ -497,7 +576,7 @@ export function buildCommercialDocumentsCompletenessByPlantQuery(
       ELSE TRIM(e.plant_site)
     END`;
   const sql = `
-    ${buildCommercialDocumentsBaseCte()}
+    ${buildCommercialDocumentsBaseCte(params)}
     SELECT
       ${plantExpr} AS plant_site,
       COUNT(*)::int AS contract_count,
@@ -531,7 +610,7 @@ export function buildCommercialDocumentsCompletenessByCreatorQuery(
   const uploadedExpr = uploadedTypesExpr();
   const perType = perTypeUploadedCounts();
   const sql = `
-    ${buildCommercialDocumentsBaseCte()}
+    ${buildCommercialDocumentsBaseCte(params)}
     SELECT
       COALESCE(NULLIF(TRIM(pc.created_by), ''), '') AS created_by,
       NULLIF(MAX(su.display_name), '') AS display_name,
@@ -559,7 +638,7 @@ export function buildCommercialDocumentsSummaryQuery(params: CommercialDocuments
   const scope = buildScopeWhere(params);
   const count = (flag: string) => `COUNT(*) FILTER (WHERE e.${flag})::int`;
   const sql = `
-    ${buildCommercialDocumentsBaseCte()}
+    ${buildCommercialDocumentsBaseCte(params)}
     SELECT
       COUNT(*)::int AS total_contract_count,
       ${count('doc_draft_contract')} AS uploaded_draft_contract,

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { DOCUMENT_TYPES, hasType, isShipmentPo, slotsFor, typesDone } from '@/lib/documentTypes'
-import { ddmmyy, num, plantLabel, priceCell } from '@/lib/format'
+import { ddmmyy, num, plantLabel, priceParts } from '@/lib/format'
 import type { DocumentRow } from '@/lib/types'
 
 export type Column = {
@@ -16,6 +16,19 @@ export type Column = {
   cell: (row: DocumentRow) => ReactNode
   /** Plain value for the CSV export. */
   csv: (row: DocumentRow) => string | number | null
+}
+
+/** An amount with its currency code under it (USD, MYR, IDR): the header does not say the currency, since the rows are not all in one. */
+function Money({ value, currency }: { value: number | null | undefined; currency: string | null | undefined }) {
+  const p = priceParts(value, currency)
+  if (!p) return <>-</>
+  return (
+    <span style={{ display: 'inline-block', textAlign: 'right', lineHeight: 1.25 }}>
+      {p.amount}
+      <br />
+      {p.currency}
+    </span>
+  )
 }
 
 export function statusOf(row: DocumentRow): { label: string; tone: 'ok' | 'warn' | 'bad' } {
@@ -119,20 +132,20 @@ export const COLUMNS: Column[] = [
   },
   {
     id: 'unitPrice',
-    label: 'Unit Price (IDR)',
+    label: 'Unit Price',
     visibleByDefault: false,
     sortKey: 'unit_price',
     numeric: true,
-    cell: (r) => priceCell(r.unit_price, r.currency),
+    cell: (r) => <Money value={r.unit_price} currency={r.currency} />,
     csv: (r) => r.unit_price,
   },
   {
     id: 'totalPrice',
-    label: 'Total Price (IDR)',
+    label: 'Total Price',
     visibleByDefault: false,
     sortKey: 'total_price',
     numeric: true,
-    cell: (r) => priceCell(r.total_price, r.currency),
+    cell: (r) => <Money value={r.total_price} currency={r.currency} />,
     csv: (r) => r.total_price,
   },
   { id: 'b2b', label: 'B2B', visibleByDefault: false, sortKey: 'b2b_flag', cell: (r) => r.b2b_flag || '-', csv: (r) => r.b2b_flag },

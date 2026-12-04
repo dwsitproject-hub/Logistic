@@ -1,8 +1,8 @@
 'use client'
 
-import { Plus, Save } from 'lucide-react'
+import { Layers, Plus, Save, Truck } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ErrorNote, Modal, Spinner, useToast } from '@/components/ui'
+import { ErrorNote, FilterSelect, Modal, Spinner, useToast } from '@/components/ui'
 import { NewRoleModal } from '@/components/NewRoleModal'
 import { apiData, apiJson, errorMessage, toQuery } from '@/lib/api'
 import { roleLabel } from '@/lib/roles'
@@ -168,8 +168,8 @@ export default function RolesPage() {
         <div className="panel">
           <div className="scope">
             <span className="flabel">Applies to users at level</span>
-            <select
-              className="select"
+            <FilterSelect
+              icon={Layers}
               aria-label="Level"
               value={level}
               onChange={(e) => {
@@ -180,10 +180,10 @@ export default function RolesPage() {
               {LEVELS.map((l) => (
                 <option key={l}>{l}</option>
               ))}
-            </select>
+            </FilterSelect>
             {role?.role_name === 'LOGISTICS' ? (
-              <select
-                className="select"
+              <FilterSelect
+              icon={Truck}
                 aria-label="Transport type"
                 value={transport}
                 onChange={(e) => {
@@ -195,7 +195,7 @@ export default function RolesPage() {
                 {TRANSPORT.map((t) => (
                   <option key={t}>{t}</option>
                 ))}
-              </select>
+              </FilterSelect>
             ) : null}
             {dirty ? <span className="pill warn">Unsaved changes</span> : null}
           </div>

@@ -1,16 +1,16 @@
 'use client'
 
-import { ArrowDownUp, ArrowDown, ArrowUp, Columns3, Download, Filter, ReceiptText, Search, X } from 'lucide-react'
+import { ArrowDownUp, ArrowDown, ArrowUp, CalendarDays, Columns3, Download, Filter, MapPin, ReceiptText, Search, Ship, UserRound, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { COLUMNS, DEFAULT_VISIBLE } from '@/components/documents/columns'
 import { DocumentDrawer } from '@/components/documents/DocumentDrawer'
 import { TandaTerimaModal } from '@/components/documents/TandaTerimaModal'
-import { ErrorNote, PageSize, Pager, Spinner, usePreference, useToast } from '@/components/ui'
+import { ErrorNote, FilterSelect, PageSize, Pager, Spinner, usePreference, useToast } from '@/components/ui'
 import { apiData, errorMessage, isAbort, toQuery, type QueryValue } from '@/lib/api'
 import { DOCUMENT_LABELS, DOCUMENT_TYPES, headerLines, isDocumentType, type DocumentType } from '@/lib/documentTypes'
 import { saveDocumentsExcel } from '@/lib/documentsExcel'
 import { exportGate } from '@/lib/exportGate'
-import { isoDate, pct, plantLabel, plural, presetRange, type DatePreset } from '@/lib/format'
+import { customRangeError, datePresetOptions, isoDate, pct, plantLabel, plural, presetRange, type DatePreset } from '@/lib/format'
 import { useSession } from '@/lib/session'
 import type { ContractCounts, DocumentRow, Pagination, SummaryCard } from '@/lib/types'
 
@@ -38,14 +38,7 @@ const SUMMARY_BASIS: Partial<Record<DocumentType, string>> = {
   invoice_fp_payoff: 'PO with Payoff Date',
 }
 
-const DATE_PRESETS: Array<[DatePreset, string]> = [
-  ['ytd', 'This year'],
-  ['last30', 'Last 30 days'],
-  ['last90', 'Last 90 days'],
-  ['lastYear', 'Last year'],
-  ['all', 'All dates'],
-  ['custom', 'Custom range…'],
-]
+const DATE_PRESETS: Array<[DatePreset, string]> = [...datePresetOptions(), ['custom', 'Custom range…']]
 
 type Options = { plants: string[]; incoterms: string[]; products: string[]; suppliers: string[] }
 
@@ -128,6 +121,10 @@ export default function DocumentsPage() {
   // Any filter, search or card change starts again at page 1.
   useEffect(() => setPage(1), [search, filters, docFilter, pageSize])
 
+  const rangeError = filters.preset === 'custom' ? customRangeError(filters.from, filters.to) : ''
+  // A custom range with a missing date, or one that cannot be used, loads nothing.
+  const customBlocked = filters.preset === 'custom' && (!filters.from || !filters.to || Boolean(rangeError))
+
   const range = useMemo(() => {
     if (filters.preset === 'custom') return { dateFrom: filters.from, dateTo: filters.to }
     return presetRange(filters.preset) || { dateFrom: '', dateTo: '' }
@@ -168,7 +165,7 @@ export default function DocumentsPage() {
   const gate = useMemo(
     () =>
       exportGate({
-        dateSet: filters.preset === 'custom' ? Boolean(filters.from && filters.to) : filters.preset !== 'all',
+        dateSet: filters.preset === 'custom' ? Boolean(filters.from && filters.to) && !rangeError : true,
         others: [
           filters.plant && 'Region/Plant',
           filters.incoterm && 'Incoterm',
@@ -248,7 +245,7 @@ export default function DocumentsPage() {
   // list is not 40 names with nothing behind them. It follows the date range only - not the other filters - so choosing one filter never
   // empties another's list. The master list stays as the fallback if this cannot be loaded.
   useEffect(() => {
-    if (filters.preset === 'custom' && (!filters.from || !filters.to)) return
+    if (customBlocked) return
     const ctrl = new AbortController()
     apiData<{ plants: Array<{ plant: string }> }>(`/commercial-documents/completeness-by-plant${toQuery({ dateFrom: range.dateFrom, dateTo: range.dateTo })}`, {
       signal: ctrl.signal,
@@ -264,7 +261,7 @@ export default function DocumentsPage() {
   // The table.
   useEffect(() => {
     if (!creatorReady) return
-    if (filters.preset === 'custom' && (!filters.from || !filters.to)) return
+    if (customBlocked) return
     const ctrl = new AbortController()
     setLoading(true)
     setError('')
@@ -300,7 +297,7 @@ export default function DocumentsPage() {
   // The cards and chip counts follow the scope (not the card / chip itself).
   useEffect(() => {
     if (!creatorReady) return
-    if (filters.preset === 'custom' && (!filters.from || !filters.to)) return
+    if (customBlocked) return
     const ctrl = new AbortController()
     apiData<{ summary: Record<string, SummaryCard>; contracts?: ContractCounts }>(`/commercial-documents/summary${scopeQuery}`, {
       signal: ctrl.signal,
@@ -403,7 +400,9 @@ export default function DocumentsPage() {
               onChange={(e) => setSearchInput(e.target.value)}
             />
           </div>
-          <select
+          <FilterSelect
+            icon={CalendarDays}
+            title="Contract date"
             className="select"
             aria-label="Contract date"
             value={filters.preset}
@@ -415,41 +414,42 @@ export default function DocumentsPage() {
           >
             {DATE_PRESETS.map(([k, l]) => (
               <option key={k} value={k}>
-                Contract date: {l}
+                {l}
               </option>
             ))}
-          </select>
+          </FilterSelect>
           {filters.preset === 'custom' ? (
             <div className="daterange">
               <input className="input" type="date" aria-label="From" value={filters.from} onChange={(e) => setF({ from: e.target.value })} />
               <span className="hint">to</span>
               <input className="input" type="date" aria-label="To" value={filters.to} onChange={(e) => setF({ to: e.target.value })} />
+              {rangeError ? <span className="hint" role="alert">{rangeError}</span> : null}
             </div>
           ) : null}
-          <select className="select" aria-label="Region/Plant" value={filters.plant} onChange={(e) => setF({ plant: e.target.value })}>
+          <FilterSelect icon={MapPin} aria-label="Region/Plant" value={filters.plant} onChange={(e) => setF({ plant: e.target.value })}>
             <option value="">Region/Plant: All</option>
             {plantChoices.map((p) => (
               <option key={p} value={p}>
                 {plantLabel(p)}
               </option>
             ))}
-          </select>
-          <select className="select" aria-label="Created by" value={filters.createdBy} onChange={(e) => setF({ createdBy: e.target.value })} title="The SAP user who created the PO">
+          </FilterSelect>
+          <FilterSelect icon={UserRound} aria-label="Created by" value={filters.createdBy} onChange={(e) => setF({ createdBy: e.target.value })} title="The SAP user who created the PO">
             <option value="">Created by: All</option>
             {creatorChoices.map((c) => (
               <option key={c.userId} value={c.userId}>
                 {c.name}
               </option>
             ))}
-          </select>
-          <select className="select" aria-label="Incoterm" value={filters.incoterm} onChange={(e) => setF({ incoterm: e.target.value })}>
+          </FilterSelect>
+          <FilterSelect icon={Ship} aria-label="Incoterm" value={filters.incoterm} onChange={(e) => setF({ incoterm: e.target.value })}>
             <option value="">Incoterm: All</option>
             {options.incoterms.map((p) => (
               <option key={p} value={p}>
                 {p}
               </option>
             ))}
-          </select>
+          </FilterSelect>
           <button className={`btn${moreOpen ? '' : ' ghost'}`} type="button" onClick={() => setMoreOpen((v) => !v)} aria-expanded={moreOpen}>
             <Filter aria-hidden />
             More filters
