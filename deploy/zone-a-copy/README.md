@@ -45,7 +45,7 @@ Topologi yang diuji: nginx di 85.50 membagi `/api` dan `/auth` ke **dua node, sa
 ```
 docker run --rm --network host -e HA_PASSWORD -v /opt/klip-pilot-src/docs/scripts:/s:ro node:20-alpine node /s/ha-check.cjs --fe=http://172.28.85.50:<port> --be1=http://172.28.85.51:5001 --be2=http://172.28.96.51:15051 --email=<akun>
 ```
-Ukur juga batas koneksi idle tiap backend (harus 66 detik dengan `HTTP_KEEPALIVE_TIMEOUT_MS=65000`; tanpa setelan itu 6 detik):
+Ukur juga batas koneksi idle tiap backend (harus 65 detik dengan `HTTP_KEEPALIVE_TIMEOUT_MS=65000`, terukur di Zone B pada Node 20; tanpa setelan itu 5 sampai 6 detik):
 ```
 docker run --rm --network host -v /opt/klip-pilot-src/docs/scripts:/s:ro node:20-alpine node /s/ha-keepalive-check.cjs --url=http://172.28.85.51:5001
 ```

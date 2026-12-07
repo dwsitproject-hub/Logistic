@@ -167,6 +167,9 @@ services:
       - backend_uploads:/app/uploads
       - backend_logs:/app/logs
     restart: unless-stopped
+    # Docker's default (10 s) would SIGKILL a backend that is still finishing requests: the graceful stop is SHUTDOWN_DRAIN_MS (3 s) + up to SHUTDOWN_FORCE_MS (20 s) = 23 s.
+    # Measured in the Zone B pilot 2026-12-07: an idle node leaves in 3.2 s (exit 0); 30 s only matters for a node with long requests in flight (HA, docs/HA-ZONE-B-RUNBOOK.md).
+    stop_grace_period: 30s
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://localhost:5001/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
       interval: 30s

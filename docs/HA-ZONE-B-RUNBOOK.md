@@ -4,6 +4,54 @@ Dibuat 2026-12-03. Keputusan Ryan: **Zone B langsung memakai RDS Apsara yang sam
 
 Tanda: **[kode]** terbukti dari kode, **[skrip]** dari skrip deploy yang ada, **[konfirmasi]** harus dijawab infra atau Ryan, **[belum teruji]** belum pernah dijalankan dengan Postgres sungguhan.
 
+## 0d. Hari-H 9 Des 2026 (DRAF 2026-12-07; asumsi: node kedua masuk produksi lewat ALB, Zona A tetap menjadi jalan kembali)
+
+Bagian ini **mengoreksi** fase 0 sampai 5 di bawah dengan apa yang terbukti 2026-12-07. Bila bertentangan, bagian ini yang berlaku. Belum disetujui Ryan.
+
+### Status prasyarat
+| Hal | Status |
+|---|---|
+| Dua node, sesi lintas node, failover, pemilik jadwal, cache sync, email satu kali | terbukti di pilot (bagian 0c) |
+| Stop bersih (503 lalu tutup 3,0 detik, `docker stop` 3,2 detik, exit 0) | terbukti |
+| Keepalive nginx 10 s lebih pendek dari Node 65 s | terbukti (65,0 detik di kedua node) |
+| Skema dari database kosong (281 dari 281), aman diulang | terbukti |
+| Jalur kode TLS ke database (`DB_SSL`) | terbukti pada server TLS sementara; **RDS belum menyalakan SSL**, jadi tidak dipakai pada 9 Des kecuali infra menyalakannya |
+| Pool koneksi: RDS produksi `max_connections` 2420, terpakai 74 | **tidak perlu** mengubah `DB_POOL_MAX` (bawaan 40 per node, 80 untuk dua node) |
+| NAS dari Zone B: `/mnt/synology-apps` terpasang `rw`, folder `import-data/claim`, `import-data/logistics-report`, `commercial-docs` terbaca | terbukti **baca**; tulis belum diuji (jangan menulis berkas uji ke NAS produksi; buktinya unggahan nyata pertama lewat node B) |
+| `ha-check.cjs` terhadap produksi | kini bisa, dengan `--allow-production` dan `HA_ALLOW_PRODUCTION=yes` (login dengan akun sendiri, hanya membaca) |
+| Perilaku ALB dan WAF (idle timeout, batas body, `TRUST_PROXY`), failover RDS, Redis | **belum**, bergantung infra |
+
+### Perubahan `.env` produksi (kedua node), berdasarkan daftar ECS-DB 2026-12-07
+| Kunci | Node A (Zona A) | Node B (Zone B) | Catatan |
+|---|---|---|---|
+| `SESSION_STORE` | `postgres` (atau hapus baris) | sama | **produksi sekarang `memory`**: tanpa ini dua node tidak berbagi sesi dan user terlempar ke login. Semua user login ulang sekali |
+| `JWT_SECRET`, `SESSION_SECRET`, `INTEGRATION_SECRETS_KEY` | produksi | **identik** | cocokkan sidik jari, jangan cetak nilai |
+| `KLIP_NODE_NAME` | `klip-be-a` | `klip-be-b` | label log |
+| `SKIP_DB_MIGRATIONS` | `false` | `true` | satu node saja yang memigrasi |
+| `SCHEDULER_ENABLED` | kosong atau `true` | `false` sampai Fase 5, lalu kosong | jangan `false` di kedua node |
+| `BACKEND_API_ONLY` | `true` | `true` | |
+| `HTTP_KEEPALIVE_TIMEOUT_MS` | `65000` | `65000` | |
+| `SHUTDOWN_DRAIN_MS` / `SHUTDOWN_FORCE_MS` | `3000` / `20000` | sama | `stop_grace_period: 30s` kini ada di `docker-compose.backend.yml`; tanpanya Docker memotong di 10 detik. Naikkan drain ke 6000 bila ALB langsung ke backend |
+| `SAP_STARTUP_STALE_MINUTES` | `30` | `30` | |
+| `TRUST_PROXY` | `1` (tetap) | `1` | cocokkan lagi setelah ALB dan WAF terpasang (cek IP klien di log) |
+| `FRONTEND_URL`, `OIDC_REDIRECT_URI`, `COMMDOCS_URL`, `SESSION_COOKIE_SECURE=false` | tetap `http://` | sama | HTTPS **bukan** bagian 9 Des (butuh Redirect URI baru di Hub, URL, dan cookie secure serentak) |
+| `KLIP_SAP_IMPORT_MOUNT` | **jangan disalin dari `.env` produksi** | | nilai di `.env` itu usang (`/mnt/synology/dev/KLIP/IMPORT DATA/...` tidak ada di ECS-DB maupun Zone B); kontainer produksi memasang `import-data/logistics-report` dan `import-data/claim` lewat overlay compose, yang berlaku sama di kedua host |
+
+### Urutan (rinci di Fase 0 sampai 5 di bawah; selisihnya)
+1. **H-1:** cadangan manual database produksi; cocokkan sidik jari tiga rahasia di kedua host; `ls` tiga folder NAS dari host B; umumkan jendela login ulang.
+2. **Node B** lewat `deploy-prod-backend.sh` (`DEPLOY_ALLOW_HOST=1`, `DEPLOY_BRANCH=ha`), jalur NAS bawaan overlay, **tanpa** `DEPLOY_WITHOUT_SHARE`. Syarat: `/health/ready` 200, satu pemimpin jadwal (node A), dua pendengar cache.
+3. **FE B** dengan nginx dari `docs/nginx/klip-ha.conf.template` (kini membawa `keepalive_timeout`).
+4. **Sesi ke Postgres** (Fase 3) di A lalu B satu per satu; periksa `http_sessions` > 0.
+5. **ALB bobot kecil** (Fase 4), lalu 50:50. Pantau 5xx, logout acak, dan unggahan pertama lewat node B.
+6. **Failover** (Fase 5) hanya bila infra dan Ryan sepakat hari yang sama; selain itu tunda.
+7. **Cek akhir:** `ha-check.cjs --allow-production` (14 lulus), `ha-keepalive-check.cjs` ke kedua backend (65 detik), `--failover=300` dengan satu node dihentikan.
+
+### Jalan kembali
+Bobot ALB node B ke 0 lalu `docker stop klip-backend` di Zone B. Zona A tidak diubah selain `.env` (simpan `*.before-ha`). Bila sesi sudah di Postgres, kembali ke `memory` berarti login ulang lagi.
+
+### Keputusan yang menunggu Ryan
+Lingkup 9 Des (asumsi di atas atau hanya penyiapan), jam jendela login ulang, siapa yang mengatur bobot ALB (infra), dan apakah failover (Fase 5) masuk hari yang sama.
+
 ## 0c. Hasil pilot Zone B (2026-12-03/04), terukur pada Docker dan PostgreSQL sungguhan
 
 Lingkungan: pilot `klip-pilot` (kit `deploy/zone-b-pilot/`, branch `ha` de43a3ee). Frontend 172.28.96.50:8083, dua backend `klip-pilot-be-1/2` di 172.28.96.51 (:15051, :15052), database `klip_pilot` di RDS staging (PostgreSQL 18.6), isinya salinan cadangan harian produksi 2026-12-03 03:15 (21.336 kontrak, dibersihkan: `integration_settings`, sesi, tautan sekali pakai, antrean webhook KMAPS). Semua integrasi, impor SAP, dan SSO mati; email ke Mailpit.
@@ -17,6 +65,15 @@ Lingkungan: pilot `klip-pilot` (kit `deploy/zone-b-pilot/`, branch `ha` de43a3ee
 | Koneksi database aplikasi diputus paksa (6 koneksi) | kesehatan dan 20 permintaan tetap 200; **masuk dan sesi lintas node tetap berfungsi tanpa restart** (14 lulus). Pendengar cache kedua node tersambung ulang dalam **5 detik** (dan membuang semua cache saat tersambung ulang); pemilik jadwal be-1 kehilangan kunci dan **be-2 mengambil alih dalam 7 detik**, tepat satu pemimpin sesudahnya |
 | UI dari PC lewat terowongan SSH (`localhost:8083`, port 8083 diblokir dari kantor, tanpa terowongan `ERR_CONNECTION_TIMED_OUT`) | masuk, Contract Performance tampil (1.171 kontrak), ubah data di Shipments tersimpan; log kedua node seimbang (159 baris masing-masing per 10 menit) |
 | Penggantian bergulir (`up -d --force-recreate` satu per satu) | kedua node kembali `healthy`, tanpa permintaan gagal |
+| Keepalive idle (2026-12-07, `ha-keepalive-check.cjs`, Node 20) | be-1 dan be-2 menutup koneksi idle setelah **65,0 detik** (tanpa perbaikan 5 sampai 6 detik); nginx FE memuat `keepalive_timeout 10s` (backend) dan `4s` (frontend) |
+| Stop bersih satu node (`docker stop klip-pilot-be-1`, 2026-12-07) | `/health/ready` menjadi **503 dalam 32 ms**, listener tertutup tepat **3,0 detik** kemudian (`SHUTDOWN_DRAIN_MS=3000`), `docker stop` selesai **3,18 detik**, `exit=0`, tanpa OOM; kembali `200` sekitar 4 detik setelah `docker start` |
+| Failover lewat nginx: 300 permintaan `/api/health` (30 detik), be-2 dihentikan 1 sampai 3 detik setelah mulai (SIGTERM 03:59:55 UTC tercatat) | **300 dari 300 berhasil**. Percobaan 80 permintaan sebelumnya tidak dihitung: stop-nya jatuh di luar jendela tes |
+
+| Migrasi dari database kosong (PostgreSQL 18 sementara di Docker, image pilot, 2026-12-07) | **281 dari 281** migrasi diterapkan dalam 1,6 detik, 127 tabel, tanpa error; dijalankan dua kali (kedua kali tidak menerapkan apa pun, aman diulang); backend boot di atas database itu dan `/health/ready` 200 tanpa baris `error` atau `warn`. Ini bukti skema, bukan data: role dan pengguna awal tidak dibuat oleh migrasi |
+| TLS ke database, jalur kode (`DB_SSL`, server TLS sementara dengan sertifikat buatan sendiri) | `require`: TLSv1.3, `ssl:true`; `verify-full` dengan `DB_SSL_CA_FILE`: `ssl:true`; `verify-full` tanpa CA: **ditolak** (`self-signed certificate`) |
+| TLS ke RDS staging (`DB_SSL=require`) | **gagal: `The server does not support SSL connections`**; tanpa `DB_SSL` koneksi tetap jalan (`ssl:false`). SSL belum dinyalakan di instance RDS staging (konsol ApsaraDB, SSL Encryption); menyalakannya tidak memaksa klien, jadi tidak mengganggu aplikasi yang berjalan. `verify-full` butuh sertifikat CA dari Alibaba |
+
+Batas bukti uji stop dan failover: GET `/api/health` saja; POST yang sedang berjalan saat node dihentikan, dan permintaan lebih dari 23 detik (`SHUTDOWN_DRAIN_MS` + `SHUTDOWN_FORCE_MS`), tidak diuji. Bila ALB nanti menunjuk langsung ke backend, naikkan `SHUTDOWN_DRAIN_MS` ke sekitar 6000 (health check 2s/2s/2/2 butuh sekitar 4 detik untuk menandai node mati; 6 + 20 = 26 detik masih di bawah `stop_grace_period` 30 detik).
 | Host backend dimulai ulang oleh infra (pemeliharaan), dua kali (4 Des dan 7 Des ~07:00 WITA) | 4 Des: database utuh (21.336 kontrak); kontainer berhenti bersih dan harus dinyalakan dengan tangan (catatan 5). **7 Des: kontainer naik sendiri**, be-1 menjadi pemilik jadwal 42 detik setelah boot dan mengirim pengingat ETA 07:00 WIB **satu kali** (be-2 tidak mengirim, Mailpit berisi 1 pesan); memori 150 MiB per node, 0 restart, tidak ada OOM |
 
 ### Temuan yang mengubah kit atau rencana
@@ -27,7 +84,7 @@ Lingkungan: pilot `klip-pilot` (kit `deploy/zone-b-pilot/`, branch `ha` de43a3ee
 5. **Kontainer `unless-stopped` yang dihentikan dengan perintah eksplisit sebelum pemeliharaan tidak menyala lagi sendiri** setelah host hidup (4 Des). Pada reboot biasa tanpa perintah stop kontainer naik sendiri (7 Des). Pada produksi: bila ada yang menghentikan kontainer sebelum pemeliharaan, nyalakan dengan tangan dan masukkan ke daftar pemeriksaan pasca-pemeliharaan.
 6. Host Zone B bukan kosong: sekitar 28 kontainer klon aplikasi lain dan `/mnt/synology-apps` ter-mount. Pilot tidak menyentuhnya, tetapi infra perlu tahu bahwa klon bisa menjalankan pekerjaan terjadwal terhadap sumber produksi.
 
-7. **Keepalive nginx dan Node tidak selaras** (ditemukan 2026-12-07 saat mengecek pedoman v4; belum diukur di Zone B). Node menutup koneksi idle setelah 5 detik (+1 detik buffer), nginx menahan koneksi upstream 60 detik. Permintaan yang ditulis nginx ke koneksi yang baru saja ditutup Node gagal; GET dicoba ulang di node lain, POST (simpan) **tidak**. Perbaikan: `HTTP_KEEPALIVE_TIMEOUT_MS=65000` pada backend (`backend/src/utils/httpKeepAlive.ts`, dipasang di `server.ts`; tanpa setelan perilaku lama) dan `keepalive_timeout 10s` (backend) / `4s` (frontend) pada upstream di `docs/nginx/klip-ha.conf.template`. Uji unit lulus (6/6, termasuk server HTTP sungguhan). Ukur di host: `node docs/scripts/ha-keepalive-check.cjs --url=http://127.0.0.1:15051` harus PASS pada ~66 detik (tanpa setelan: ~6 detik). Pasang di Zone B dengan `--force-recreate` kedua backend (kode baru, jadi perlu `release.sh` / build ulang image) dan muat ulang nginx FE.
+7. **Keepalive nginx dan Node tidak selaras** (ditemukan 2026-12-07 saat mengecek pedoman v4; **dipasang dan terukur di Zone B 2026-12-07**: be-1 dan be-2 menutup koneksi idle setelah 65,0 detik, nginx FE memuat `keepalive_timeout 10s`/`4s`). Node menutup koneksi idle setelah 5 detik (+1 detik buffer), nginx menahan koneksi upstream 60 detik. Permintaan yang ditulis nginx ke koneksi yang baru saja ditutup Node gagal; GET dicoba ulang di node lain, POST (simpan) **tidak**. Perbaikan: `HTTP_KEEPALIVE_TIMEOUT_MS=65000` pada backend (`backend/src/utils/httpKeepAlive.ts`, dipasang di `server.ts`; tanpa setelan perilaku lama) dan `keepalive_timeout 10s` (backend) / `4s` (frontend) pada upstream di `docs/nginx/klip-ha.conf.template`. Uji unit lulus (6/6, termasuk server HTTP sungguhan). Ukur di host: `node docs/scripts/ha-keepalive-check.cjs --url=http://127.0.0.1:15051` harus PASS pada 65 detik pada Node 20 (tanpa setelan: 5 sampai 6 detik). Pasang di Zone B dengan `release.sh be ha` lalu `release.sh fe ha` (kode baru, jadi image dibangun ulang).
 
 ### Yang belum dibuktikan oleh pilot
 (a) frontend Zona A salinan (172.28.85.50) dengan nginx HA menghadap kedua backend pilot; (b) backend salinan Zona A (172.28.85.51, alamat dari infra 2026-12-07, belum diperiksa) dan jalur ALB. Juga belum: unggahan berkas lintas node (butuh folder NAS khusus pilot), cache halaman per node (Redis belum dibangun), dan akses UI dari PC lewat jaringan kantor.

@@ -13,7 +13,9 @@
  * Failover mode sends N requests through the frontend, one every 100 ms, and counts the successes: stop one backend while it runs and expect N of N.
  * Not covered here, by hand: a save on one node read on the other (Mailpit and the pages), each job once (Mailpit shows the ETA mail once), DB-session kill.
  *
- * Refuses to run against anything that looks like production (kpndomain.com, energi-up.com, 172.28.80.x).
+ * Refuses to run against anything that looks like production (kpndomain.com, energi-up.com, 172.28.80.x), unless you say so twice: --allow-production AND HA_ALLOW_PRODUCTION=yes
+ * (the cutover checks of docs/HA-ZONE-B-RUNBOOK.md, section 0d). Against production it still only reads and signs in (one login = one session row and one audit-log entry for that user,
+ * and a login per run in the activity log); it never writes business data. Use your own account, never a shared one.
  */
 const args = Object.fromEntries(process.argv.slice(2).map((a) => { const m = a.match(/^--([^=]+)=?(.*)$/); return m ? [m[1], m[2]] : []; }));
 const fe = (args.fe || '').replace(/\/$/, '');
@@ -23,9 +25,14 @@ const email = args.email || process.env.HA_EMAIL || '';
 const password = args.password || process.env.HA_PASSWORD || '';
 
 const PRODUCTION = /kpndomain\.com|energi-up\.com|172\.28\.80\.|147\.139\.|8\.215\./i;
+const allowProduction = args['allow-production'] !== undefined && process.env.HA_ALLOW_PRODUCTION === 'yes';
 for (const url of [fe, be1, be2].filter(Boolean)) {
-  if (PRODUCTION.test(url)) { console.error(`REFUSED: ${url} looks like production. This check is for the pilot only.`); process.exit(2); }
+  if (PRODUCTION.test(url) && !allowProduction) {
+    console.error(`REFUSED: ${url} looks like production. This check is for the pilot; for the cutover checks pass --allow-production AND set HA_ALLOW_PRODUCTION=yes.`);
+    process.exit(2);
+  }
 }
+if (allowProduction && [fe, be1, be2].some((url) => url && PRODUCTION.test(url))) console.log('NOTE: running against PRODUCTION (read-only plus one login with your own account).');
 if (!fe) { console.error('usage: --fe=<frontend nginx url> [--be1=<url> --be2=<url> --email= --password=] | --failover=<n>'); process.exit(2); }
 
 const results = [];
