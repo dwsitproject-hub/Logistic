@@ -15,11 +15,16 @@ upstream klip_backend {
     server ${BACKEND_A} max_fails=2 fail_timeout=10s;
     server ${BACKEND_B} max_fails=2 fail_timeout=10s;
     keepalive 16;
+    # The proxy must drop an idle upstream connection BEFORE the backend does (guideline v4 platform lessons). Node closes after HTTP_KEEPALIVE_TIMEOUT_MS (65 s in the HA
+    # setups, 5 s by default), so 10 s here leaves a wide margin; without it nginx keeps 60 s and a POST can land on a connection Node just closed (one failed save).
+    keepalive_timeout 10s;
 }
 
 upstream klip_frontend {
     server ${FRONTEND_UPSTREAM};
     keepalive 16;
+    # Next.js (Node) closes idle connections after 5 s by default; stay under that.
+    keepalive_timeout 4s;
 }
 
 # Behind the ALB the scheme is whatever the ALB listener speaks; when it is HTTPS the ALB says so in X-Forwarded-Proto and the session cookie's "secure" flag depends on it.

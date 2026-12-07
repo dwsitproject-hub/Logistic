@@ -26,6 +26,8 @@ x-backend: &backend
     # Wait for the ALB / nginx to stop sending, finish what is running, leave within docker's grace period (rule: exit within ~25 s).
     SHUTDOWN_DRAIN_MS: "3000"
     SHUTDOWN_FORCE_MS: "20000"
+    # Idle keep-alive connections stay open longer than the nginx's 10 s (docs/nginx/klip-ha.conf.template) and the ALB's 60 s, so the proxy is always the side that closes.
+    HTTP_KEEPALIVE_TIMEOUT_MS: "65000"
   volumes:
     # The pilot's own file store, shared by both backends (the production Synology share is NEVER mounted here). The upload marker check stays off.
     # Default: a Docker volume. PILOT_UPLOADS_SOURCE=/some/host/path binds a folder instead (a DEDICATED pilot folder of the NAS, to test the same mount path as production);

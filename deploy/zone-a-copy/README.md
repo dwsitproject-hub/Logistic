@@ -6,11 +6,11 @@ Dibuat 2026-12-04. Zona A produksi (172.28.80.x) **tidak disentuh sama sekali**.
 | Host | Isi | Keadaan |
 |---|---|---|
 | Zone B BE 172.28.96.51 | `klip-pilot-be-1` (:15051), `klip-pilot-be-2` (:15052), Mailpit | **berjalan**, terbukti |
-| Salinan BE Zona A | satu `klip-backend` (:5001), dijalankan lewat `docs/scripts/deploy-prod-backend.sh` | **menunggu infra** (alamat) |
+| Salinan BE Zona A **172.28.85.51** | satu `klip-backend` (:5001), dijalankan lewat `docs/scripts/deploy-prod-backend.sh` | alamat dari infra 2026-12-07; belum diperiksa |
 | Salinan FE Zona A 172.28.85.50 | nginx HA (`docs/nginx/klip-ha.conf.template`) + Next.js | tersedia, belum diperiksa |
 | Database | `klip_pilot` di RDS staging pgm-d9jx9o06qae8gf3h | berisi salinan produksi 2026-12-03 |
 
-Topologi yang diuji: nginx di 85.50 membagi `/api` dan `/auth` ke **dua node, satu per zona**: `BACKEND_A` = salinan BE Zona A (:5001) dan `BACKEND_B` = `172.28.96.51:15051` (Zone B). Kunci pemilik jadwal, sesi, dan sinkronisasi cache memakai database yang sama, jadi kedua node saling melihat.
+Topologi yang diuji: nginx di 85.50 membagi `/api` dan `/auth` ke **dua node, satu per zona**: `BACKEND_A` = salinan BE Zona A `172.28.85.51:5001` dan `BACKEND_B` = `172.28.96.51:15051` (Zone B). Kunci pemilik jadwal, sesi, dan sinkronisasi cache memakai database yang sama, jadi kedua node saling melihat.
 
 ## Tiga jebakan yang membuat salinan mengenai produksi (semua ditangkap `check-copy.sh`)
 1. **Skrip deploy produksi memasang folder NAS produksi secara baca-tulis.** `KLIP_UPLOAD_MOUNT`, `KLIP_SAP_IMPORT_MOUNT`, `KLIP_CLAIM_IMPORT_MOUNT` kosong berarti jatuh ke jalur NAS produksi. Flag `DEPLOY_WITHOUT_SHARE` dan `DEPLOY_WITHOUT_UPLOAD_SHARE` hanya bekerja bila NAS **tidak terbaca**, padahal di host salinan NAS terbaca. Jadi ketiganya harus diarahkan ke folder lokal.
@@ -34,7 +34,7 @@ Topologi yang diuji: nginx di 85.50 membagi `/api` dan `/auth` ke **dua node, sa
 1. Jalankan tujuh perintah baca-saja dari panduan PuTTY (cara frontend dijalankan, isi nginx, port).
 2. Render nginx HA ke berkas dan periksa:
    ```
-   export BACKEND_A=<alamat salinan BE>:5001 BACKEND_B=172.28.96.51:15051 FRONTEND_UPSTREAM=<Next.js di host ini> KLIP_SERVER_NAME=_ TRUSTED_PROXY_CIDR_A=172.28.80.0/20 TRUSTED_PROXY_CIDR_B=172.28.96.0/20
+   export BACKEND_A=172.28.85.51:5001 BACKEND_B=172.28.96.51:15051 FRONTEND_UPSTREAM=<Next.js di host ini> KLIP_SERVER_NAME=_ TRUSTED_PROXY_CIDR_A=172.28.80.0/20 TRUSTED_PROXY_CIDR_B=172.28.96.0/20
    envsubst '${BACKEND_A} ${BACKEND_B} ${FRONTEND_UPSTREAM} ${KLIP_SERVER_NAME} ${TRUSTED_PROXY_CIDR_A} ${TRUSTED_PROXY_CIDR_B}' < docs/nginx/klip-ha.conf.template > /tmp/klip-ha-copy.conf
    bash deploy/zone-a-copy/check-copy.sh fe /tmp/klip-ha-copy.conf
    ```
@@ -43,7 +43,11 @@ Topologi yang diuji: nginx di 85.50 membagi `/api` dan `/auth` ke **dua node, sa
 
 ### Pengujian (dari host Zone B BE, memakai Docker Node seperti di pilot)
 ```
-docker run --rm --network host -e HA_PASSWORD -v /opt/klip-pilot-src/docs/scripts:/s:ro node:20-alpine node /s/ha-check.cjs --fe=http://172.28.85.50:<port> --be1=http://<salinan BE>:5001 --be2=http://172.28.96.51:15051 --email=<akun>
+docker run --rm --network host -e HA_PASSWORD -v /opt/klip-pilot-src/docs/scripts:/s:ro node:20-alpine node /s/ha-check.cjs --fe=http://172.28.85.50:<port> --be1=http://172.28.85.51:5001 --be2=http://172.28.96.51:15051 --email=<akun>
+```
+Ukur juga batas koneksi idle tiap backend (harus 66 detik dengan `HTTP_KEEPALIVE_TIMEOUT_MS=65000`; tanpa setelan itu 6 detik):
+```
+docker run --rm --network host -v /opt/klip-pilot-src/docs/scripts:/s:ro node:20-alpine node /s/ha-keepalive-check.cjs --url=http://172.28.85.51:5001
 ```
 Lalu uji failover dua arah: matikan satu node (`docker stop klip-backend` di salinan, lalu `klip-pilot-be-1` di Zone B) saat `ha-check.cjs --failover=80` berjalan, dan lihat pemilik jadwal pindah lintas zona.
 

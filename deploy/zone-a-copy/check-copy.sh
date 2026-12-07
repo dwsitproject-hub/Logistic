@@ -106,6 +106,11 @@ echo "== settings the HA change needs, and secrets"
 echo "         the three fingerprints must DIFFER from production's. On the production host: grep -E '^(SESSION_SECRET|JWT_SECRET|INTEGRATION_SECRETS_KEY)=' backend/.env | cut -d= -f2- | sha256sum | cut -c1-12   (once per line)"
 [[ -n "$(vbe TRUST_PROXY)" ]] && ok "TRUST_PROXY=$(vbe TRUST_PROXY)" || fail "TRUST_PROXY is empty: behind the frontend nginx the client address would be the proxy's"
 [[ "$(lc "$(vbe BACKEND_API_ONLY)")" == "true" ]] && ok "BACKEND_API_ONLY=true" || warn "BACKEND_API_ONLY is '$(vbe BACKEND_API_ONLY)': the backend would also serve pages and /api-docs"
+if [[ "$(vbe HTTP_KEEPALIVE_TIMEOUT_MS)" =~ ^[0-9]+$ ]] && (( $(vbe HTTP_KEEPALIVE_TIMEOUT_MS) >= 30000 )); then
+  ok "HTTP_KEEPALIVE_TIMEOUT_MS=$(vbe HTTP_KEEPALIVE_TIMEOUT_MS) (longer than the nginx's 10 s, so the proxy closes idle connections first)"
+else
+  warn "HTTP_KEEPALIVE_TIMEOUT_MS is '$(vbe HTTP_KEEPALIVE_TIMEOUT_MS)': Node's 5 s default is shorter than the nginx's 10 s, so a save (POST) can hit a connection Node just closed. Set 65000"
+fi
 
 echo "== what already runs on this host"
 if command -v docker >/dev/null 2>&1; then

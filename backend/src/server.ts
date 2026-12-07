@@ -25,6 +25,7 @@ import {
 import { SchedulerService } from './services/scheduler.service';
 import { onSchedulerLeaderStartup, startSchedulerLeaderElection, stopSchedulerLeaderElection } from './services/schedulerLeader.service';
 import { beginShutdown, checkReadiness, isShuttingDown } from './utils/healthState';
+import { applyHttpKeepAlive } from './utils/httpKeepAlive';
 import { isBackendApiOnly } from './utils/backendApiOnly';
 import { startCacheSyncListener, stopCacheSyncListener } from './services/cacheSync.service';
 import { wireCacheSync } from './services/cacheSyncWiring';
@@ -311,6 +312,8 @@ let httpServer: import('http').Server | null = null;
 if (process.env.NODE_ENV !== 'test') {
   httpServer = app.listen(PORT, async () => {
     logger.info(`🚀 Server is running on port ${PORT}`);
+    const keepAliveMs = applyHttpKeepAlive(httpServer as import('http').Server);
+    if (keepAliveMs !== null) logger.info(`HTTP idle connections are kept ${keepAliveMs} ms (HTTP_KEEPALIVE_TIMEOUT_MS)`);
     if (!isBackendApiOnly()) logger.info(`📚 API Documentation available at http://localhost:${PORT}/api-docs`);
     logUploadsRootStatusAtStart();
 
