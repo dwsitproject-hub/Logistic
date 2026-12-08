@@ -1,0 +1,116 @@
+# Commercial Documents (COD) frontend nginx for TWO backend nodes (HA): the ALB sends the COD host here (its own server group, its own port), this nginx forwards /api and /auth to the
+# backends and everything else to the COD Next.js server of THIS node. It is the COD twin of docs/nginx/klip-ha.conf.template and shares nothing with it by name, so the two files can sit
+# side by side in one nginx (the pilot does: KLIP on 8083, COD on 8085) or be used on their own.
+#
+# An nginx "template": the official nginx image fills ${NAMES} from the container's environment at start (mount this file as /etc/nginx/templates/commdocs.conf.template).
+# nginx's own $variables are left alone.
+#
+#   BACKEND_A, BACKEND_B     the two backends, as for KLIP: here the ALB internal listener (host:port), twice, so each try can land on a different node
+#   COD_FRONTEND_UPSTREAM    the COD Next.js server of THIS node, e.g. frontend-commdocs:3002 or 127.0.0.1:3002
+#   COD_SERVER_NAME          the COD hostname (cod-pilot.kpndomain.com in the pilot, commercial-docs.kpndomain.com in production), or _
+#   COD_LISTEN_PORT          the port this server listens on INSIDE the container/host (8085 in the pilot)
+#   TRUSTED_PROXY_CIDR_A/B   where the ALB's own addresses sit; the client IP is restored from X-Forwarded-For only from there
+#
+# What it keeps from docs/nginx/commdocs-production.conf.example: 20 MB uploads (the backend caps a document at 15 MB; room for the multipart envelope), 300 s read timeout (Tanda Terima
+# PDF, big folders on the NAS), /api/ and /auth/ to the backend, hashed build files never cached or replaced by an HTML error page (docs/COD-BUGFIX-HISTORY.md), the rest to Next.js.
+# What it adds: two backends with passive failover, the real client IP, and /health answered by Next.js (the ALB health check of the COD server group).
+
+upstream cod_backend {
+    server ${BACKEND_A} max_fails=2 fail_timeout=10s;
+    server ${BACKEND_B} max_fails=2 fail_timeout=10s;
+    keepalive 16;
+    # Drop an idle upstream connection BEFORE the ALB / backend does (the backend keeps 90 s, the ALB idle timeout is 75 s), so a POST never lands on a connection that just closed.
+    keepalive_timeout 10s;
+}
+
+upstream cod_frontend {
+    server ${COD_FRONTEND_UPSTREAM};
+    keepalive 16;
+    # Next.js (Node) closes idle connections after 5 s by default; stay under that.
+    keepalive_timeout 4s;
+}
+
+# Behind the ALB the scheme is whatever the ALB listener speaks; when it is HTTPS the ALB says so in X-Forwarded-Proto and the session cookie's "secure" flag depends on it.
+map $http_x_forwarded_proto $cod_proto {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
+server {
+    listen ${COD_LISTEN_PORT};
+    listen [::]:${COD_LISTEN_PORT};
+    server_name ${COD_SERVER_NAME};
+
+    # The client IP: the ALB appends it to X-Forwarded-For. Trust that header only from the ALB's own addresses, then pass the restored address on.
+    set_real_ip_from ${TRUSTED_PROXY_CIDR_A};
+    set_real_ip_from ${TRUSTED_PROXY_CIDR_B};
+    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+
+    # Document uploads are capped at 15 MB by the backend; leave headroom for the multipart envelope.
+    client_max_body_size 20m;
+    proxy_read_timeout    300s;
+    proxy_send_timeout    300s;
+    proxy_connect_timeout 5s;
+
+    # --- API and login -> both backends ---
+    # Only a request that failed to REACH a backend (refused, timed out, 502/503) goes to the other one; one a backend already received is not repeated, so a POST is never sent twice.
+    # The Host sent on is FIXED (klip-api-internal): the ALB internal listener also carries the host rules of the public names, and passing the client's Host on would send the call back
+    # to a frontend (a loop, seen 2026-12-08 on KLIP). The public name travels in X-Forwarded-Host, which the backend reads first (config/appOrigins.ts) to tell COD from KLIP.
+    location /auth/ {
+        proxy_pass http://cod_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_next_upstream error timeout http_502 http_503;
+        proxy_next_upstream_tries 2;
+        proxy_set_header Host              klip-api-internal;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header X-Forwarded-Proto $cod_proto;
+    }
+
+    location /api/ {
+        proxy_pass http://cod_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_next_upstream error timeout http_502 http_503;
+        proxy_next_upstream_tries 2;
+        proxy_set_header Host              klip-api-internal;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header X-Forwarded-Proto $cod_proto;
+    }
+
+    # Hashed build files: never cached here, and a missing file stays a 404 (not an HTML page: ChunkLoadError, then React #423). With two nodes built apart this is also what a tab
+    # opened on the other node's build meets during a rolling deploy; the app reloads itself once (ChunkErrorRecovery).
+    location /_next/static/ {
+        proxy_pass http://cod_frontend;
+        proxy_http_version 1.1;
+        proxy_intercept_errors off;
+        proxy_cache off;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header X-Forwarded-Proto $cod_proto;
+    }
+
+    # --- everything else, /health included -> the COD Next.js of this node ---
+    # The ALB health check (HEAD /health) lands here and is answered by frontend-commdocs/src/app/health/route.ts: 200 only while BOTH this nginx and Next.js are up.
+    location / {
+        proxy_pass http://cod_frontend;
+        proxy_http_version 1.1;
+        proxy_cache off;                       # HTML / RSC must not outlive a deploy
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header X-Forwarded-Proto $cod_proto;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        "upgrade";
+    }
+}

@@ -94,7 +94,7 @@ ports=()
 if [[ "$ROLE" == "be" ]]; then
   ports+=("$(val PILOT_BE1_PORT)" "$(val PILOT_MAILPIT_PORT)")
   [[ "$(val PILOT_BE_NODES)" == "1" ]] || ports+=("$(val PILOT_BE2_PORT)")
-else ports+=("$(val PILOT_FE_PORT)"); fi
+else ports+=("$(val PILOT_FE_PORT)" "$(val PILOT_COD_PORT)"); fi
 for p in "${ports[@]}"; do
   [[ -z "$p" ]] && continue
   if ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${p}\$"; then

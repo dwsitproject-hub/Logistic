@@ -97,13 +97,49 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
 
-  # The "FE nginx" of guideline v4: the ALB talks to THIS (port ${PILOT_FE_PORT}), it forwards /api and /auth to both backends by name and everything else to Next.js.
+  # Commercial Documents (COD): its own Next.js app on the SAME backend, database and file store. It sits behind the same nginx below (port ${PILOT_COD_PORT}), so the ALB gives it its own
+  # server group and health check. Built from frontend-commdocs/ like production; only the settings differ. No Hub SDK in the pilot (the Hub knows production applications only).
+  frontend-commdocs:
+    build:
+      context: ../../frontend-commdocs
+      dockerfile: Dockerfile
+      args:
+        # Empty on purpose: the nginx below splits /api and /auth over both backends; Next.js must not proxy to ONE of them.
+        BACKEND_INTERNAL_URL: ""
+        NEXT_PUBLIC_KLIP_URL: "${PILOT_COD_KLIP_URL:-}"
+        NEXT_PUBLIC_HUB_SDK_URL: ""
+        NEXT_PUBLIC_HUB_SDK_KEY: ""
+    image: klip-pilot-commdocs:current
+    container_name: klip-pilot-cod
+    environment:
+      NODE_ENV: production
+      PORT: 3002
+      HOST: 0.0.0.0
+      HOSTNAME: 0.0.0.0
+    networks:
+      - klip-pilot
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      # /health answers without touching the backend (frontend-commdocs/src/app/health/route.ts)
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3002/health',(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  # The "FE nginx" of guideline v4: the ALB talks to THIS (port ${PILOT_FE_PORT} for KLIP, ${PILOT_COD_PORT} for COD), it forwards /api and /auth to both backends by name and everything else to Next.js.
   nginx:
     image: nginx:1.27-alpine
     container_name: klip-pilot-nginx
     depends_on:
       - frontend
+      - frontend-commdocs
     environment:
+      # Commercial Documents server block (docs/nginx/klip-ha-commdocs.conf.template): the same two backends, its own frontend, its own port and hostname.
+      COD_FRONTEND_UPSTREAM: frontend-commdocs:3002
+      COD_SERVER_NAME: ${KLIP_PILOT_COD_HOSTNAME:-_}
+      COD_LISTEN_PORT: "8085"
       # One host: the containers by name (default). Two hosts (guideline v4: FE on 172.28.96.50, BE on 172.28.96.51): set PILOT_BACKEND_A=172.28.96.51:15051 and PILOT_BACKEND_B=172.28.96.51:15052.
       BACKEND_A: ${PILOT_BACKEND_A:-backend-1:5001}
       BACKEND_B: ${PILOT_BACKEND_B:-backend-2:5001}
@@ -113,8 +149,10 @@ services:
       TRUSTED_PROXY_CIDR_B: ${TRUSTED_PROXY_CIDR_B:-172.28.96.0/20}
     volumes:
       - ../../docs/nginx/klip-ha.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ../../docs/nginx/klip-ha-commdocs.conf.template:/etc/nginx/templates/commdocs.conf.template:ro
     ports:
       - "${PILOT_FE_PORT:-8083}:80"
+      - "${PILOT_COD_PORT:-8085}:8085"
     networks:
       - klip-pilot
     restart: unless-stopped

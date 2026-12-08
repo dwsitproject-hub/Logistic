@@ -66,11 +66,16 @@ if [[ "$ROLE" == "be" ]]; then
   echo "== done: $NODES backend(s) healthy. Next: bash preflight.sh fe && bash release.sh fe $BRANCH"
 else
   echo "== build"
-  "${COMPOSE[@]}" build frontend
-  echo "== (re)start frontend and nginx"
+  "${COMPOSE[@]}" build frontend frontend-commdocs
+  echo "== (re)start frontend, Commercial Documents frontend and nginx"
   "${COMPOSE[@]}" up -d --no-deps --force-recreate frontend
   wait_healthy "klip-pilot-fe" || true
+  # The COD frontend must exist BEFORE the nginx (re)starts: nginx refuses to start when an upstream name does not resolve.
+  "${COMPOSE[@]}" up -d --no-deps --force-recreate frontend-commdocs
+  wait_healthy "klip-pilot-cod" || true
   "${COMPOSE[@]}" up -d --no-deps --force-recreate nginx
   wait_healthy "klip-pilot-nginx"
-  echo "== done: http://<this server>:$(grep -E '^PILOT_FE_PORT=' "$SETTINGS" | tail -1 | cut -d= -f2 | sed 's/[[:space:]#].*//') /health should answer 200"
+  FE_PORT="$(grep -E '^PILOT_FE_PORT=' "$SETTINGS" | tail -1 | cut -d= -f2 | sed 's/[[:space:]#].*//')"
+  COD_PORT="$(grep -E '^PILOT_COD_PORT=' "$SETTINGS" | tail -1 | cut -d= -f2 | sed 's/[[:space:]#].*//')"
+  echo "== done: http://<this server>:${FE_PORT} /health (KLIP) and http://<this server>:${COD_PORT:-8085} /health (Commercial Documents) should answer 200"
 fi
