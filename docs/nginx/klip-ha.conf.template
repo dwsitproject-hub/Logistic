@@ -65,7 +65,11 @@ server {
         proxy_set_header Connection "";
         proxy_next_upstream error timeout http_502 http_503;
         proxy_next_upstream_tries 2;
-        proxy_set_header Host              $host;
+        # The backend upstream is the ALB internal listener, which also carries the rule "Host = <public name> -> frontend". Passing the client's Host on would make that rule send this call
+        # back to a frontend, which calls the listener again: a loop (seen 2026-12-08). A fixed Host that no rule matches always reaches the backends; the client's own name travels in
+        # X-Forwarded-Host, which the backend already reads first (config/appOrigins.ts).
+        proxy_set_header Host              klip-api-internal;
+        proxy_set_header X-Forwarded-Host  $host;
         proxy_set_header X-Real-IP         $remote_addr;
         proxy_set_header X-Forwarded-For   $remote_addr;
         proxy_set_header X-Forwarded-Proto $klip_proto;
@@ -77,7 +81,9 @@ server {
         proxy_set_header Connection "";
         proxy_next_upstream error timeout http_502 http_503;
         proxy_next_upstream_tries 2;
-        proxy_set_header Host              $host;
+        # Same reason as /auth/ above: never hand the client's Host to the ALB internal listener.
+        proxy_set_header Host              klip-api-internal;
+        proxy_set_header X-Forwarded-Host  $host;
         proxy_set_header X-Real-IP         $remote_addr;
         proxy_set_header X-Forwarded-For   $remote_addr;
         proxy_set_header X-Forwarded-Proto $klip_proto;
