@@ -15,8 +15,8 @@ upstream klip_backend {
     server ${BACKEND_A} max_fails=2 fail_timeout=10s;
     server ${BACKEND_B} max_fails=2 fail_timeout=10s;
     keepalive 16;
-    # The proxy must drop an idle upstream connection BEFORE the backend does (guideline v4 platform lessons). Node closes after HTTP_KEEPALIVE_TIMEOUT_MS (65 s in the HA
-    # setups, 5 s by default), so 10 s here leaves a wide margin; without it nginx keeps 60 s and a POST can land on a connection Node just closed (one failed save).
+    # The proxy must drop an idle upstream connection BEFORE the backend does (guideline v4 platform lessons). Node closes after HTTP_KEEPALIVE_TIMEOUT_MS (90 s in the HA
+    # setups, so it also outlasts the ALB's 75 s idle timeout; 5 s by default), so 10 s here leaves a wide margin; without it nginx keeps 60 s and a POST can land on a connection Node just closed (one failed save).
     keepalive_timeout 10s;
 }
 

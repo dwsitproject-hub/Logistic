@@ -3,10 +3,11 @@
  * Measures how long a backend keeps an IDLE keep-alive connection open (HA, guideline v4 "proxy keepalive shorter than the server's").
  *
  * It opens one raw TCP connection, sends one GET /health/live with keep-alive, then does nothing and times how long until the server closes the socket.
- * Node closes at HTTP_KEEPALIVE_TIMEOUT_MS (plus up to ~1 s on some versions), so with 65000 the answer is 65 s on Node 20 (measured in the Zone B pilot); without the setting it is 5-6 s.
+ * Node closes at HTTP_KEEPALIVE_TIMEOUT_MS (plus up to ~1 s on some versions), so with 90000 the answer is 90 s on Node 20 (65000 measured as 65.0 s in the Zone B pilot); without the setting it is 5-6 s.
+ * The default window is 85..95 s: the backend must outlast the ALB's 75 s idle timeout, so the ALB is the side that closes.
  *
- *   node ha-keepalive-check.cjs --url=http://172.28.96.51:15051                (waits up to 90 s; expects 60..75 s)
- *   node ha-keepalive-check.cjs --url=http://127.0.0.1:5001 --min=60 --max=75
+ *   node ha-keepalive-check.cjs --url=http://172.28.96.51:15051                (waits up to 110 s; expects 85..95 s)
+ *   node ha-keepalive-check.cjs --url=http://127.0.0.1:5001 --min=60 --max=75    (for a backend still on 65000)
  *
  * From the Zone B BE host, with Docker only:
  *   docker run --rm --network host -v /opt/klip-pilot-src/docs/scripts:/s:ro node:20-alpine node /s/ha-keepalive-check.cjs --url=http://127.0.0.1:15051
@@ -22,8 +23,8 @@ const arg = (name, def) => {
 };
 
 const target = new URL(arg('url', 'http://127.0.0.1:5001'));
-const minSec = Number(arg('min', '60'));
-const maxSec = Number(arg('max', '75'));
+const minSec = Number(arg('min', '85'));
+const maxSec = Number(arg('max', '95'));
 const giveUpSec = Number(arg('wait', String(Math.ceil(maxSec + 15))));
 const path = arg('path', '/health/live');
 

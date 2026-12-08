@@ -91,7 +91,10 @@ fi
 
 echo "== ports free on this server"
 ports=()
-if [[ "$ROLE" == "be" ]]; then ports+=("$(val PILOT_BE1_PORT)" "$(val PILOT_BE2_PORT)" "$(val PILOT_MAILPIT_PORT)"); else ports+=("$(val PILOT_FE_PORT)"); fi
+if [[ "$ROLE" == "be" ]]; then
+  ports+=("$(val PILOT_BE1_PORT)" "$(val PILOT_MAILPIT_PORT)")
+  [[ "$(val PILOT_BE_NODES)" == "1" ]] || ports+=("$(val PILOT_BE2_PORT)")
+else ports+=("$(val PILOT_FE_PORT)"); fi
 for p in "${ports[@]}"; do
   [[ -z "$p" ]] && continue
   if ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${p}\$"; then

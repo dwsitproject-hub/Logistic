@@ -22,12 +22,14 @@ x-backend: &backend
     # The backend answers /api, /auth/oidc/* and the health checks only (rule R3); sessions are shared through the database; one hop (the frontend nginx) is trusted.
     BACKEND_API_ONLY: "true"
     SESSION_STORE: postgres
-    TRUST_PROXY: "1"
+    # PILOT_TRUST_PROXY: 1 = the frontend nginx only (direct nginx -> backend, the default). 2 when the backends are reached THROUGH the ALB internal listener (nginx + ALB, guideline v4).
+    TRUST_PROXY: "${PILOT_TRUST_PROXY:-1}"
     # Wait for the ALB / nginx to stop sending, finish what is running, leave within docker's grace period (rule: exit within ~25 s).
     SHUTDOWN_DRAIN_MS: "3000"
     SHUTDOWN_FORCE_MS: "20000"
-    # Idle keep-alive connections stay open longer than the nginx's 10 s (docs/nginx/klip-ha.conf.template) and the ALB's 60 s, so the proxy is always the side that closes.
-    HTTP_KEEPALIVE_TIMEOUT_MS: "65000"
+    # Idle keep-alive connections stay open longer than the nginx's 10 s (docs/nginx/klip-ha.conf.template) AND the ALB's 75 s idle timeout (guideline v4), so the proxy is always the side
+    # that closes. 90000 leaves 15 s above the ALB; 65000 was enough only for the direct nginx -> backend path.
+    HTTP_KEEPALIVE_TIMEOUT_MS: "90000"
   volumes:
     # The pilot's own file store, shared by both backends (the production Synology share is NEVER mounted here). The upload marker check stays off.
     # Default: a Docker volume. PILOT_UPLOADS_SOURCE=/some/host/path binds a folder instead (a DEDICATED pilot folder of the NAS, to test the same mount path as production);

@@ -55,12 +55,15 @@ if [[ "$ROLE" == "be" ]]; then
   "${COMPOSE[@]}" run --rm --no-deps --entrypoint node backend-1 dist/database/migrate.js
   echo "== mail catcher"
   "${COMPOSE[@]}" up -d mailpit
-  echo "== rolling replace, one node at a time"
-  for svc in backend-1 backend-2; do
-    "${COMPOSE[@]}" up -d --no-deps --force-recreate "$svc"
-    wait_healthy "klip-pilot-be-${svc#backend-}"
+  # PILOT_BE_NODES=1 on a host that carries ONE backend (the Zone A test backend 172.28.85.51); default 2 (both containers on one host, as on 172.28.96.51).
+  NODES="$(grep -E '^PILOT_BE_NODES=' "$SETTINGS" | tail -1 | cut -d= -f2 | sed 's/[[:space:]#].*//')"
+  [[ "$NODES" == "1" ]] || NODES=2
+  echo "== rolling replace, one node at a time ($NODES backend container(s) on this host)"
+  for n in $(seq 1 "$NODES"); do
+    "${COMPOSE[@]}" up -d --no-deps --force-recreate "backend-$n"
+    wait_healthy "klip-pilot-be-$n"
   done
-  echo "== done: both backends healthy. Next: bash preflight.sh fe && bash release.sh fe $BRANCH"
+  echo "== done: $NODES backend(s) healthy. Next: bash preflight.sh fe && bash release.sh fe $BRANCH"
 else
   echo "== build"
   "${COMPOSE[@]}" build frontend
