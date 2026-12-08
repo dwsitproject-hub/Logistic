@@ -39,6 +39,26 @@ export function isTransientError(err: unknown): boolean {
   return isNetworkError(err) || isGatewayError(err)
 }
 
+/**
+ * Pauses before each automatic retry of a GET in the axios interceptor (src/lib/api.ts): 1 s, 2 s, 4 s. Together about 7 s, which
+ * covers the ALB's health check taking a stopped node out of rotation (2 s x 2 = ~4 s) and a node restart behind it, without
+ * piling up long-lived requests when a poller fires every few seconds. A longer outage is for the page to handle (it shows its own
+ * "retrying" state), not for a request to wait out.
+ */
+const GET_RETRY_DELAYS_MS = [1000, 2000, 4000]
+
+/** Delay before retry number `attempt` (0 = the first retry), or null when the budget is spent. */
+export function getRetryDelayMs(attempt: number): number | null {
+  if (!Number.isFinite(attempt) || attempt < 0) return GET_RETRY_DELAYS_MS[0]
+  return attempt < GET_RETRY_DELAYS_MS.length ? GET_RETRY_DELAYS_MS[attempt] : null
+}
+
+/** Only requests that change nothing may be repeated: a retried POST could write twice. */
+export function isIdempotentMethod(method: string | undefined): boolean {
+  const m = (method || 'get').toLowerCase()
+  return m === 'get' || m === 'head'
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }

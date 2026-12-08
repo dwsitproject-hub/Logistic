@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { clearClientDataCache } from '@/lib/clientDataCache';
 import { clearLocalAuth, isAuthenticatedLocally } from '@/lib/authSession';
+import { getRetryDelayMs, isIdempotentMethod, isTransientError } from '@/lib/apiRetry';
 import { mapHttpMethodToEventType, trackApiMutation } from '@/lib/userActivityTracker';
 
 const DEFAULT_API_BASE = 'http://127.0.0.1:5001/api';
@@ -85,9 +86,33 @@ api.interceptors.request.use((config) => {
 // Handle token expiration and improve error logging
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
     const status = error.response?.status;
     const requestUrl = String(error.config?.url || '');
+
+    // A GET that failed only because a node went away (dropped connection, or the proxy/ALB answering 502/503/504 while it takes a stopped node
+    // out of rotation) is repeated a few times, so a short outage never reaches the page. Never a POST/PUT/PATCH/DELETE, never a real
+    // application answer (400/401/403/404/500), never a cancelled request. A request can opt out with `__noRetry: true`.
+    const retryConfig = error.config as
+      | (Record<string, any> & { __transientRetries?: number; __noRetry?: boolean; signal?: AbortSignal })
+      | undefined;
+    if (
+      retryConfig &&
+      !retryConfig.__noRetry &&
+      isIdempotentMethod(retryConfig.method) &&
+      isTransientError(error) &&
+      !retryConfig.signal?.aborted
+    ) {
+      const attempt = retryConfig.__transientRetries ?? 0;
+      const delay = getRetryDelayMs(attempt);
+      if (delay !== null) {
+        retryConfig.__transientRetries = attempt + 1;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        if (!retryConfig.signal?.aborted) {
+          return api.request(retryConfig);
+        }
+      }
+    }
 
     // Enhanced error logging for debugging
     if (typeof window !== 'undefined' && !isExpectedAnonymous401(status, requestUrl)) {

@@ -16,6 +16,7 @@ import api from '@/lib/api'
 import { dischargePortOptionsFrom } from '@/lib/dischargePortFilter'
 import { isAuthenticatedLocally } from '@/lib/authSession'
 import { buildCacheKey, cachedGet } from '@/lib/clientDataCache'
+import { permissionsRetryDelayMs } from '@/lib/permissionsRetry'
 import { formatContractDeliveryStatusLabel } from '@/lib/contractDeliveryStatus'
 import { DateInputDdMmYyyy } from '@/components/DateInputDdMmYyyy'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -1049,6 +1050,11 @@ function ContractsPageContent() {
   const [contracts, setContracts] = useState<Contract[]>([])
   const [loading, setLoading] = useState(true)
   const [listFetching, setListFetching] = useState(false)
+  // The list could not be loaded (API down or restarting). Shown instead of "No contracts found", which would read as "there are none",
+  // and retried on its own (listRetryTick is a dependency of the list effect) until the API answers.
+  const [listLoadFailed, setListLoadFailed] = useState(false)
+  const [listRetryTick, setListRetryTick] = useState(0)
+  const listRetryAttemptRef = useRef(0)
   const [authReady, setAuthReady] = useState(false)
   // Search should apply only on Enter / Apply (not per keystroke)
   const [searchDraft, setSearchDraft] = useState('')
@@ -2041,6 +2047,17 @@ function ContractsPageContent() {
     }
   }, [authReady, isContractPerformance, searchParams])
 
+  // A failed list load is tried again on its own, 2 s to 10 s apart, until the API answers (a short outage is already absorbed by the
+  // GET retry in lib/api.ts; this covers a longer one).
+  useEffect(() => {
+    if (!listLoadFailed) return
+    const timer = window.setTimeout(() => {
+      setListRetryTick((t) => t + 1)
+    }, permissionsRetryDelayMs(listRetryAttemptRef.current))
+    listRetryAttemptRef.current += 1
+    return () => window.clearTimeout(timer)
+  }, [listLoadFailed, listRetryTick])
+
   useEffect(() => {
     if (!authReady || !userScopeReady) return
     // Reset to page 1 when filters change
@@ -2091,6 +2108,7 @@ function ContractsPageContent() {
     section3FilterMode,
     perfDashMode,
     performancePeriod,
+    listRetryTick,
   ])
 
   useEffect(() => {
@@ -2295,6 +2313,8 @@ function ContractsPageContent() {
       }
 
       const loadedContracts = applyContractsEnvelope(responseData)
+      listRetryAttemptRef.current = 0
+      setListLoadFailed(false)
 
       console.log('[Contracts] fetchContracts applied', {
         fetchGen,
@@ -2309,8 +2329,12 @@ function ContractsPageContent() {
       // 401 is handled by axios interceptor (redirects to /login)
       if (status === 401 || status === 403) return
       // No blocking alert — transient DB/network errors on staging should not interrupt
-      // the user. Existing rows stay on screen; the next refetch recovers silently.
-      if (fetchGen === contractsFetchGenRef.current) setListFetching(false)
+      // the user. Existing rows stay on screen. With no rows yet, the table says the list could not be loaded (not "No contracts found")
+      // and a retry is scheduled; the main list effect refetches when listRetryTick changes.
+      if (fetchGen === contractsFetchGenRef.current) {
+        setListFetching(false)
+        setListLoadFailed(true)
+      }
     } finally {
       if (trackContractPerfTableLoad) finishContractPerfTableLoad()
       if (fetchGen !== contractsFetchGenRef.current) return
@@ -5187,8 +5211,12 @@ function ContractsPageContent() {
                           sortedContracts.length === 0 ? (
                           <tr className="bg-white">
                             <td colSpan={visibleColumns.length + 2} className="px-4 py-10 text-center text-gray-500">
-                              <p>No contracts found</p>
-                              {searchTerm && <p className="text-sm mt-2">Try adjusting your search filters</p>}
+                              {listLoadFailed ? (
+                                <p>Couldn&apos;t load the contracts. Retrying automatically…</p>
+                              ) : (
+                                <p>No contracts found</p>
+                              )}
+                              {!listLoadFailed && searchTerm && <p className="text-sm mt-2">Try adjusting your search filters</p>}
                             </td>
                           </tr>
                         ) : (
@@ -5300,7 +5328,7 @@ function ContractsPageContent() {
                       (isContractPerformance && contractPerfSection3Loading)) &&
                     sortedContracts.length === 0 ? (
                     <div className="rounded-lg border bg-white px-4 py-10 text-center text-sm text-gray-500">
-                      No contracts found
+                      {listLoadFailed ? 'Couldn’t load the contracts. Retrying automatically…' : 'No contracts found'}
                     </div>
                   ) : (
                   sortedContracts.map((contract) => (
