@@ -138,13 +138,13 @@ describe('documents', () => {
     expect(documentKey(row({ po_number: null }))).toBe('c1')
   })
 
-  it('only PDF, except images for Invoice + FP (Full Receive); 15 MB max', () => {
+  it('only PDF, except images for Invoice + FP (Full Receive); 20 MB max', () => {
     const pdf = { name: 'a.pdf', type: 'application/pdf', size: 1000 }
     const png = { name: 'a.png', type: 'image/png', size: 1000 }
     expect(uploadProblem('contract', pdf)).toBeNull()
     expect(uploadProblem('contract', png)).toMatch(/Only PDF/)
     expect(uploadProblem('invoice_fp_full', png)).toBeNull()
-    expect(uploadProblem('contract', { ...pdf, size: 16 * 1024 * 1024 })).toMatch(/15 MB/)
+    expect(uploadProblem('contract', { ...pdf, size: 21 * 1024 * 1024 })).toMatch(/20 MB/)
   })
 
   it('B2B origin = flagged B2B without a reference PO', () => {
