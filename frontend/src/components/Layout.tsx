@@ -349,6 +349,14 @@ function LayoutWithPermissions({
   return (
     <TooltipProvider delayDuration={200}>
       <AppTourProvider userId={user.id ?? null} autoStart={SHOW_APP_TOUR_BUTTON}>
+        {perms.loadFailed && !perms.loaded && (
+          <div
+            role="status"
+            className="fixed inset-x-0 top-0 z-[70] border-b border-amber-300 bg-amber-50 py-1.5 text-center text-sm text-amber-900"
+          >
+            Can&apos;t reach the server right now. Retrying automatically; you stay signed in.
+          </div>
+        )}
         <PageHeaderBusyProvider>
           <LayoutChrome
             user={user}

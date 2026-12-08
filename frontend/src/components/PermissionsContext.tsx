@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import api from '@/lib/api'
+import { permissionsRetryDelayMs } from '@/lib/permissionsRetry'
 
 export type PermFlags = {
   canView: boolean
@@ -13,6 +14,8 @@ export type PermFlags = {
 type PermissionsContextValue = {
   byKey: Record<string, PermFlags>
   loaded: boolean
+  /** The permissions could not be fetched yet (outage); `loaded` is false and a retry is running. Not the same as "no pages". */
+  loadFailed?: boolean
   userRole?: string
 }
 
@@ -60,48 +63,67 @@ export function PermissionsProvider({
   const cached = readPermissionsCache(cacheKey)
   const [byKey, setByKey] = useState<Record<string, PermFlags>>(() => cached?.byKey ?? {})
   const [loaded, setLoaded] = useState(() => !!cached)
+  // True while the permissions could not be fetched (502 during a node restart, network drop, slow answer) and none are cached.
+  // `loaded` stays false then: an unanswered request is NOT "this user has no pages". Layout would otherwise clear the sign-in and
+  // send the user to /login?error=no_access on a few seconds of outage (seen 2026-12-08, both backends down). A real sign-out (401)
+  // is handled by the api interceptor, not here.
+  const [loadFailed, setLoadFailed] = useState(false)
 
   useEffect(() => {
     let cancelled = false
-    const timeoutId = window.setTimeout(() => {
-      if (!cancelled) setLoaded(true)
+    let retryTimer: number | undefined
+    let attempt = 0
+
+    // A request that has not answered in 12 s shows the "retrying" notice; the request itself keeps going.
+    const slowTimer = window.setTimeout(() => {
+      if (!cancelled && !readPermissionsCache(cacheKey)) setLoadFailed(true)
     }, 12_000)
 
-    api
-      .get('/roles/my-permissions')
-      .then((res) => {
-        if (cancelled) return
-        const raw = (res.data?.data?.permissions ?? {}) as Record<string, Record<string, boolean | undefined>>
-        const next: Record<string, PermFlags> = {}
-        for (const [k, v] of Object.entries(raw)) {
-          next[k] = {
-            canView: !!v?.canView,
-            canCreate: !!v?.canCreate,
-            canEdit: !!v?.canEdit,
-            canDelete: !!v?.canDelete,
+    const load = () => {
+      api
+        .get('/roles/my-permissions')
+        .then((res) => {
+          if (cancelled) return
+          const raw = (res.data?.data?.permissions ?? {}) as Record<string, Record<string, boolean | undefined>>
+          const next: Record<string, PermFlags> = {}
+          for (const [k, v] of Object.entries(raw)) {
+            next[k] = {
+              canView: !!v?.canView,
+              canCreate: !!v?.canCreate,
+              canEdit: !!v?.canEdit,
+              canDelete: !!v?.canDelete,
+            }
           }
-        }
-        setByKey(next)
-        const cacheKey = userId ?? (userRole ? `role:${userRole}` : null)
-        if (cacheKey) {
-          permissionsCache = { userId: cacheKey, byKey: next }
-        }
-      })
-      .catch(() => {
-        if (!cancelled && !readPermissionsCache(cacheKey)) {
-          setByKey({})
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoaded(true)
-      })
+          setByKey(next)
+          const cacheKey = userId ?? (userRole ? `role:${userRole}` : null)
+          if (cacheKey) {
+            permissionsCache = { userId: cacheKey, byKey: next }
+          }
+          setLoadFailed(false)
+          setLoaded(true)
+        })
+        .catch(() => {
+          if (cancelled) return
+          // Cached permissions (a previous successful load in this tab) stay in force. Without them, keep waiting and try again.
+          if (readPermissionsCache(cacheKey)) {
+            setLoaded(true)
+            return
+          }
+          setLoadFailed(true)
+          retryTimer = window.setTimeout(load, permissionsRetryDelayMs(attempt))
+          attempt += 1
+        })
+    }
+
+    load()
     return () => {
       cancelled = true
-      window.clearTimeout(timeoutId)
+      window.clearTimeout(slowTimer)
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer)
     }
   }, [userId, userRole])
 
-  const value = useMemo(() => ({ byKey, loaded, userRole }), [byKey, loaded, userRole])
+  const value = useMemo(() => ({ byKey, loaded, loadFailed, userRole }), [byKey, loaded, loadFailed, userRole])
   return <PermissionsContext.Provider value={value}>{children}</PermissionsContext.Provider>
 }
 
