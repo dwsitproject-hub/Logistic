@@ -2579,9 +2579,15 @@ function ContractsPageContent() {
     open: null,
     close: null,
   })
+  // A count that could not be fetched (API down or restarting) leaves its card at "–"; the effect below tries again on its own,
+  // 2 s to 10 s apart, until all three answer.
+  const [cardCountsRetryTick, setCardCountsRetryTick] = useState(0)
+  const cardCountsAttemptRef = useRef(0)
   useEffect(() => {
     if (!authReady || !userScopeReady || isContractPerformance) return
     let cancelled = false
+    let retryTimer: number | undefined
+    let anyCountFailed = false
     const base = new URLSearchParams()
     const searchTrim = searchTerm.trim()
     if (searchTrim.length >= 2) base.append('search', searchTrim)
@@ -2609,16 +2615,26 @@ function ContractsPageContent() {
         const total = (data as { data?: { pagination?: { total?: number } } })?.data?.pagination?.total
         return typeof total === 'number' ? total : null
       } catch {
+        anyCountFailed = true
         return null
       }
     }
     void Promise.all([countFor(), countFor('Open'), countFor('Close')]).then(([total, open, close]) => {
-      if (!cancelled) setContractStatusCounts({ total, open, close })
+      if (cancelled) return
+      setContractStatusCounts({ total, open, close })
+      if (anyCountFailed) {
+        retryTimer = window.setTimeout(() => setCardCountsRetryTick((t) => t + 1), permissionsRetryDelayMs(cardCountsAttemptRef.current))
+        cardCountsAttemptRef.current += 1
+      } else {
+        cardCountsAttemptRef.current = 0
+      }
     })
     return () => {
       cancelled = true
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer)
     }
   }, [
+    cardCountsRetryTick,
     authReady,
     userScopeReady,
     isContractPerformance,
