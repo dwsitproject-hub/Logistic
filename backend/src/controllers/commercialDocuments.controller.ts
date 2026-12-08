@@ -741,7 +741,7 @@ const storage = multer.diskStorage({
 
 export const commercialDocumentUpload = multer({
   storage,
-  limits: { fileSize: 15 * 1024 * 1024 },
+  limits: { fileSize: 20 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     const docType = String((req as AuthRequest).body?.document_type || '').trim();
     const name = file.originalname.toLowerCase();

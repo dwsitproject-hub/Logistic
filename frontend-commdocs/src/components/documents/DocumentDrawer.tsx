@@ -640,7 +640,7 @@ export function DocumentDrawer({
                     <Upload aria-hidden />
                     <b>{uploading ? (progress && progress.total > 1 ? `Uploading ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…` : 'Uploading…') : current ? 'Upload a new version' : `Upload ${DOCUMENT_LABELS[type]}`}</b>
                     <span className="hint">
-                      Drag {allowsManyFiles(type) ? 'one or more' : 'a'} {acceptsImages(type) ? 'PDF or image' : 'PDF'} {allowsManyFiles(type) ? 'files' : 'file'} here or click to choose · max 15 MB each
+                      Drag {allowsManyFiles(type) ? 'one or more' : 'a'} {acceptsImages(type) ? 'PDF or image' : 'PDF'} {allowsManyFiles(type) ? 'files' : 'file'} here or click to choose · max 20 MB each
                       {type === 'contract' && current ? ' · replaces the current contract' : ''}
                     </span>
                     <input
