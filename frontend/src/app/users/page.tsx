@@ -102,8 +102,6 @@ export default function UsersPage() {
     level: 'Staff',
     transport_type: '',
     plants: [] as string[],
-    phone: '',
-    department: '',
   }
 
   // Form states
@@ -200,8 +198,7 @@ export default function UsersPage() {
         level: showLevel ? formData.level : null,
         transport_type: showTransportType ? formData.transport_type : null,
         plants: showRegion ? formData.plants : [],
-        phone: formData.phone,
-        department: formData.department,
+        // Phone and department are not on the form any more and are not sent: the backend keeps the stored values (COALESCE).
         is_active: selectedUser.is_active,
       })
       setSuccess('User updated successfully')
@@ -282,8 +279,6 @@ export default function UsersPage() {
               : [],
         plantOptions,
       ),
-      phone: user.phone || '',
-      department: user.department || '',
     })
     setShowEditModal(true)
   }
@@ -652,25 +647,6 @@ export default function UsersPage() {
                     emptyMessage="No region/plant values"
                     uppercaseOptionLabels
                   />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="edit_phone">Phone</Label>
-                    <Input
-                      id="edit_phone"
-                      value={formData.phone}
-                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="edit_department">Department</Label>
-                    <Input
-                      id="edit_department"
-                      value={formData.department}
-                      onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                    />
-                  </div>
                 </div>
               </div>
 

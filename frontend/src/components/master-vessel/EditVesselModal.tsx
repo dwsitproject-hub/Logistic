@@ -137,7 +137,7 @@ export function EditVesselModal({
         vessel_draft: form.vessel_draft === '' || form.vessel_draft == null ? null : form.vessel_draft,
         vessel_length_overall: form.vessel_length_overall ? String(form.vessel_length_overall).trim() : null,
         vessel_hull_type: form.vessel_hull_type ? String(form.vessel_hull_type).toUpperCase() : null,
-        vessel_registration_year: form.vessel_registration_year,
+        // Registration Year is not on the form and is not sent: the backend keeps the stored value (COALESCE).
       }
       setSaving(true)
       const overwriteQs = ''
@@ -193,13 +193,6 @@ export function EditVesselModal({
               <div>
                 <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
                 <p className="text-sm text-gray-500">{subtitle}</p>
-                {(vessel?.dhm_code || form.dhm_code) ? (
-                  <p className="mt-1">
-                    <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
-                      DHM: {vessel?.dhm_code || form.dhm_code}
-                    </span>
-                  </p>
-                ) : null}
               </div>
             </div>
             <button
@@ -215,36 +208,9 @@ export function EditVesselModal({
 
         <div className={VESSEL_MODAL_BODY_CLASS}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Vessel Code (KLIP)</label>
-              <Input
-                value={mode === 'edit' ? form.vessel_code_klip || '' : ''}
-                placeholder="Assigned on save"
-                readOnly
-                disabled
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Vessel Code (SAP){mode === 'create' ? <span className="ml-1 font-normal text-gray-500">(optional)</span> : null}
-              </label>
-              <Input
-                value={mode === 'edit' ? form.vessel_codes_sap || form.vessel_code || '' : form.vessel_code_input ?? ''}
-                placeholder={mode === 'edit' ? '-' : 'Leave empty if not known yet'}
-                onChange={(e) => handleChange('vessel_code_input', e.target.value.toUpperCase())}
-                readOnly={mode === 'edit'}
-                disabled={readOnly || mode === 'edit'}
-              />
-              {mode === 'create' ? (
-                <p className="mt-1 text-xs text-gray-500">
-                  Filled in automatically when a SAP import brings a vessel with the same name.
-                </p>
-              ) : null}
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Vessel Code (DHM)</label>
-              <Input value={form.dhm_code || ''} placeholder="-" readOnly disabled />
-            </div>
+            {/* No vessel code is shown on this form (KLIP, DHM and SAP). KLIP and DHM codes are assigned by the system; the SAP code is
+                filled in automatically when a SAP import brings a vessel with the same name, so a vessel added here is saved without one
+                (provisional) and registers itself on that import. vessel_code_input stays empty, so no code is sent on create. */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Vessel Name</label>
               <Input
@@ -374,17 +340,6 @@ export function EditVesselModal({
                 value={form.vessel_hull_type || ''}
                 onChange={(e) => handleChange('vessel_hull_type', e.target.value)}
                 placeholder="BAJA, DECK BARGE, DOUBLE HULL ..."
-                disabled={readOnly}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Registration Year</label>
-              <Input
-                type="number"
-                value={form.vessel_registration_year ?? ''}
-                onChange={(e) =>
-                  handleChange('vessel_registration_year', e.target.value === '' ? null : Number(e.target.value))
-                }
                 disabled={readOnly}
               />
             </div>
