@@ -26,9 +26,24 @@ import type { JpsCargoSource, JpsShipmentSource } from './mapper';
 /**
  * ATC Loading and the discharge ATAs, with a KLIP user's edit taking precedence over SAP's value -
  * the same COALESCE shape as sqlEffectiveAtaCompletedLoading() in shipmentAtaOverrideSql.ts.
+ *
+ * ATC Loading ends on the first loading port's ATC, exactly as that helper (and so the Shipments page) does: a manual shipment
+ * keeps its ATC on vessel_loading_ports only (shipments.ata_loading_complete and the override stay empty), and without this the form
+ * showed ATC Loading while "Submit to Jetty" read it as empty (STO 1004032721, 2026-12-09). The port is read by a subquery here
+ * because these queries do not join vlp1; the conditions are the same as the vlp1 join's.
  */
 export const EFFECTIVE_ATA_SQL = `
-  COALESCE(sao.ata_loading_complete,   s.ata_loading_complete)   AS atc_loading,
+  COALESCE(
+    sao.ata_loading_complete,
+    s.ata_loading_complete,
+    (SELECT v1.ata_loading_completed::date
+       FROM vessel_loading_ports v1
+      WHERE v1.shipment_id = s.id
+        AND v1.port_sequence = 1
+        AND COALESCE(v1.is_discharge_port, FALSE) IS FALSE
+        AND COALESCE(v1.is_cancelled, FALSE) IS NOT TRUE
+      LIMIT 1)
+  )                                                               AS atc_loading,
   COALESCE(sao.ata_discharge_arrival,  s.ata_discharge_arrival)  AS ata_disch_arrival,
   COALESCE(sao.ata_discharge_berthed,  s.ata_discharge_berthed)  AS ata_disch_berthed,
   COALESCE(sao.ata_discharge_start,    s.ata_discharge_start)    AS ata_disch_start,
