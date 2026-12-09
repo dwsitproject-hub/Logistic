@@ -77,5 +77,5 @@ else
   wait_healthy "klip-pilot-nginx"
   FE_PORT="$(grep -E '^PILOT_FE_PORT=' "$SETTINGS" | tail -1 | cut -d= -f2 | sed 's/[[:space:]#].*//')"
   COD_PORT="$(grep -E '^PILOT_COD_PORT=' "$SETTINGS" | tail -1 | cut -d= -f2 | sed 's/[[:space:]#].*//')"
-  echo "== done: http://<this server>:${FE_PORT} /health (KLIP) and http://<this server>:${COD_PORT:-8085} /health (Commercial Documents) should answer 200"
+  echo "== done: http://<this server>:${FE_PORT} /health (KLIP) and http://<this server>:${COD_PORT:-8087} /health (Commercial Documents) should answer 200"
 fi

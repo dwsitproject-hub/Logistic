@@ -1,6 +1,6 @@
 # Commercial Documents (COD) frontend nginx for TWO backend nodes (HA): the ALB sends the COD host here (its own server group, its own port), this nginx forwards /api and /auth to the
 # backends and everything else to the COD Next.js server of THIS node. It is the COD twin of docs/nginx/klip-ha.conf.template and shares nothing with it by name, so the two files can sit
-# side by side in one nginx (the pilot does: KLIP on 8083, COD on 8085) or be used on their own.
+# side by side in one nginx (the pilot does: KLIP published on 8083, COD on 8087) or be used on their own.
 #
 # An nginx "template": the official nginx image fills ${NAMES} from the container's environment at start (mount this file as /etc/nginx/templates/commdocs.conf.template).
 # nginx's own $variables are left alone.
@@ -8,7 +8,7 @@
 #   BACKEND_A, BACKEND_B     the two backends, as for KLIP: here the ALB internal listener (host:port), twice, so each try can land on a different node
 #   COD_FRONTEND_UPSTREAM    the COD Next.js server of THIS node, e.g. frontend-commdocs:3002 or 127.0.0.1:3002
 #   COD_SERVER_NAME          the COD hostname (cod-pilot.kpndomain.com in the pilot, commercial-docs.kpndomain.com in production), or _
-#   COD_LISTEN_PORT          the port this server listens on INSIDE the container/host (8085 in the pilot)
+#   COD_LISTEN_PORT          the port this server listens on INSIDE the container/host (8085 inside the pilot container, published on the host as PILOT_COD_PORT, 8087)
 #   TRUSTED_PROXY_CIDR_A/B   where the ALB's own addresses sit; the client IP is restored from X-Forwarded-For only from there
 #
 # What it keeps from docs/nginx/commdocs-production.conf.example: 20 MB uploads (the backend caps a document at 15 MB; room for the multipart envelope), 300 s read timeout (Tanda Terima

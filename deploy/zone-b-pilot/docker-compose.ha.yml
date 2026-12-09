@@ -152,7 +152,7 @@ services:
       - ../../docs/nginx/klip-ha-commdocs.conf.template:/etc/nginx/templates/commdocs.conf.template:ro
     ports:
       - "${PILOT_FE_PORT:-8083}:80"
-      - "${PILOT_COD_PORT:-8085}:8085"
+      - "${PILOT_COD_PORT:-8087}:8085"
     networks:
       - klip-pilot
     restart: unless-stopped
