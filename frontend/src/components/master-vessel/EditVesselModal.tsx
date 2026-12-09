@@ -193,13 +193,6 @@ export function EditVesselModal({
               <div>
                 <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
                 <p className="text-sm text-gray-500">{subtitle}</p>
-                {(vessel?.dhm_code || form.dhm_code) ? (
-                  <p className="mt-1">
-                    <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
-                      DHM: {vessel?.dhm_code || form.dhm_code}
-                    </span>
-                  </p>
-                ) : null}
               </div>
             </div>
             <button
