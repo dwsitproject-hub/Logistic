@@ -209,3 +209,21 @@ describe('findEligibleStos: the STO number of each cargo line (JPS 5.6 sto_no)',
     expect(sto!.cargo.map((l) => l.sto_no)).toEqual(['1006020269', null, null]);
   });
 });
+
+describe('findEligibleStos: ATC Loading falls back to the first loading port, as the Shipments page does', () => {
+  beforeEach(() => vi.mocked(query).mockReset());
+
+  // A manual shipment keeps its ATC on vessel_loading_ports only; shipments.ata_loading_complete and the override stay empty. The form showed ATC Loading
+  // while Submit to Jetty read it as empty (STO 1004032721, 2026-12-09), and the same STO never became eligible for the automatic send.
+  it('reads the ATC of the active first loading port after the override and the shipment column', async () => {
+    const sql = await sqlOf();
+    const atc = sql.slice(sql.indexOf('sao.ata_loading_complete,'), sql.indexOf('AS atc_loading'));
+    expect(atc).toContain('s.ata_loading_complete');
+    expect(atc).toContain('v1.ata_loading_completed::date');
+    expect(atc).toContain('v1.port_sequence = 1');
+    expect(atc).toContain("COALESCE(v1.is_discharge_port, FALSE) IS FALSE");
+    expect(atc).toContain("COALESCE(v1.is_cancelled, FALSE) IS NOT TRUE");
+    expect(atc.indexOf('sao.ata_loading_complete')).toBeLessThan(atc.indexOf('s.ata_loading_complete'));
+    expect(atc.indexOf('s.ata_loading_complete')).toBeLessThan(atc.indexOf('v1.ata_loading_completed'));
+  });
+});
