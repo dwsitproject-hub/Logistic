@@ -87,6 +87,9 @@ services:
         NEXT_PUBLIC_JPS_ENABLED: "false"
     image: klip-pilot-frontend:current
     container_name: klip-pilot-fe
+    # `node server.js` is PID 1 in the image and ignores SIGTERM (no handler), so `docker stop` waited the whole stop_grace_period (30 s, measured 2026-12-09) and then killed it.
+    # init: true puts tini in front, which forwards SIGTERM; Node then exits at once. Same for the Commercial Documents frontend below.
+    init: true
     environment:
       NODE_ENV: production
       PORT: 3001
@@ -111,6 +114,7 @@ services:
         NEXT_PUBLIC_HUB_SDK_KEY: ""
     image: klip-pilot-commdocs:current
     container_name: klip-pilot-cod
+    init: true
     environment:
       NODE_ENV: production
       PORT: 3002

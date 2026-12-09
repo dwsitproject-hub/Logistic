@@ -25,15 +25,21 @@ if [[ -f "$REPO/backend/.env" ]]; then
   exit 1
 fi
 
+# The code is updated FIRST and the script then starts again from the new files. The pull replaces this very script, preflight.sh and the compose file; bash had already read the OLD
+# text of this script and went on running it against the NEW compose file (seen 2026-12-09: the old fe branch built only `frontend`, so the nginx, which now needs
+# frontend-commdocs, never started and both pilot frontends were down). KLIP_RELEASE_REEXEC stops the second start from pulling again.
+if [[ -z "${KLIP_RELEASE_REEXEC:-}" ]]; then
+  echo "== code: $BRANCH"
+  git -C "$REPO" fetch origin "$BRANCH"
+  git -C "$REPO" checkout "$BRANCH"
+  git -C "$REPO" pull --ff-only origin "$BRANCH"
+  echo "   at $(git -C "$REPO" log --oneline -1)"
+  KLIP_RELEASE_REEXEC=1 exec bash "$HERE/release.sh" "$@"
+fi
+
 bash "$HERE/preflight.sh" "$ROLE"
 
 COMPOSE=(docker compose -p klip-pilot -f "$HERE/docker-compose.ha.yml" --env-file "$SETTINGS")
-
-echo "== code: $BRANCH"
-git -C "$REPO" fetch origin "$BRANCH"
-git -C "$REPO" checkout "$BRANCH"
-git -C "$REPO" pull --ff-only origin "$BRANCH"
-echo "   at $(git -C "$REPO" log --oneline -1)"
 
 wait_healthy() {
   local name="$1" i status
