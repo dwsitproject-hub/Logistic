@@ -2,6 +2,7 @@ import axios from 'axios';
 import { clearClientDataCache } from '@/lib/clientDataCache';
 import { clearLocalAuth, isAuthenticatedLocally } from '@/lib/authSession';
 import { getRetryDelayMs, isIdempotentMethod, isTransientError } from '@/lib/apiRetry';
+import { reportGiveUp } from '@/lib/connectionMonitor';
 import { mapHttpMethodToEventType, trackApiMutation } from '@/lib/userActivityTracker';
 
 const DEFAULT_API_BASE = 'http://127.0.0.1:5001/api';
@@ -111,6 +112,9 @@ api.interceptors.response.use(
         if (!retryConfig.signal?.aborted) {
           return api.request(retryConfig);
         }
+      } else if (typeof window !== 'undefined') {
+        // Retries spent: ask the connection monitor whether the server is really away (it shows a banner while it is, and offers a reload once it is back).
+        reportGiveUp();
       }
     }
 

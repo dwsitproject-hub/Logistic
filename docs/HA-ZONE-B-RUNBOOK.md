@@ -19,7 +19,10 @@ Bagian ini **mengoreksi** fase 0 sampai 5 di bawah dengan apa yang terbukti 2026
 | Pool koneksi: RDS produksi `max_connections` 2420, terpakai 74 | **tidak perlu** mengubah `DB_POOL_MAX` (bawaan 40 per node, 80 untuk dua node) |
 | NAS dari Zone B: `/mnt/synology-apps` terpasang `rw`, folder `import-data/claim`, `import-data/logistics-report`, `commercial-docs` terbaca | terbukti **baca**; tulis belum diuji (jangan menulis berkas uji ke NAS produksi; buktinya unggahan nyata pertama lewat node B) |
 | `ha-check.cjs` terhadap produksi | kini bisa, dengan `--allow-production` dan `HA_ALLOW_PRODUCTION=yes` (login dengan akun sendiri, hanya membaca) |
-| Perilaku ALB dan WAF (idle timeout, batas body, `TRUST_PROXY`), failover RDS, Redis | **belum**, bergantung infra |
+| Pilot lewat ALB (2026-12-08, `docs/HA-PILOT-TEST-REPORT-2026-12-08.md`): failover tiap lapis (backend A, backend B, nginx FE), IP klien, keepalive, nama tanpa port, unggahan 30 MB | terbukti; laporan memuat 15 hasil dan daftar "belum terbukti" |
+| Perilaku ALB dan WAF: HTTPS dan `X-Forwarded-Proto`, request timeout 120 detik vs nginx 300 detik, failover RDS, Redis | **belum**, bergantung infra |
+| Tulis (POST/PUT) saat satu node mati mendadak | **belum diuji**; `docs/scripts/ha-write-failover.cjs` disiapkan untuk pilot (mengukur berapa tulis gagal terlihat dan membuktikan tidak ada tulis yang sudah dijawab 200 hilang) |
+| Frontend KLIP dan COD tidak melempar user ke login saat API 502/503, dan memberi tahu bila koneksi hilang atau pulih | terbukti di pilot untuk KLIP (uji 14, 15); kode COD dan banner koneksi KLIP baru ditulis (branch `ha`), **belum diuji di browser** |
 
 ### Perubahan `.env` produksi (kedua node), berdasarkan daftar ECS-DB 2026-12-07
 | Kunci | Node A (Zona A) | Node B (Zone B) | Catatan |
@@ -30,10 +33,10 @@ Bagian ini **mengoreksi** fase 0 sampai 5 di bawah dengan apa yang terbukti 2026
 | `SKIP_DB_MIGRATIONS` | `false` | `true` | satu node saja yang memigrasi |
 | `SCHEDULER_ENABLED` | kosong atau `true` | `false` sampai Fase 5, lalu kosong | jangan `false` di kedua node |
 | `BACKEND_API_ONLY` | `true` | `true` | |
-| `HTTP_KEEPALIVE_TIMEOUT_MS` | `65000` | `65000` | |
-| `SHUTDOWN_DRAIN_MS` / `SHUTDOWN_FORCE_MS` | `3000` / `20000` | sama | `stop_grace_period: 30s` kini ada di `docker-compose.backend.yml`; tanpanya Docker memotong di 10 detik. Naikkan drain ke 6000 bila ALB langsung ke backend |
+| `HTTP_KEEPALIVE_TIMEOUT_MS` | `90000` | `90000` | **dikoreksi dari 65000** (pilot ALB 2026-12-08): idle timeout ALB 75 detik, jadi Node harus menutup **setelah** ALB (diukur: Node 90,0 s, ALB 75,0 s). 65000 hanya cukup untuk jalur nginx langsung ke backend |
+| `SHUTDOWN_DRAIN_MS` / `SHUTDOWN_FORCE_MS` | `6000` / `20000` | sama | **dikoreksi dari 3000**: health check ALB 2 s x 2 gagal = ~4 detik sebelum node berhenti dikirimi permintaan; drain harus melewatinya. `stop_grace_period: 30s` ada di `docker-compose.backend.yml`; tanpanya Docker memotong di 10 detik |
 | `SAP_STARTUP_STALE_MINUTES` | `30` | `30` | |
-| `TRUST_PROXY` | `1` (tetap) | `1` | cocokkan lagi setelah ALB dan WAF terpasang (cek IP klien di log) |
+| `TRUST_PROXY` | `2` | `2` | **dikoreksi dari 1**: bila backend dijangkau lewat listener internal ALB (nginx FE, lalu ALB, lalu backend) ada dua hop tepercaya. Terbukti di pilot: alamat klien (bukan alamat ALB) tercatat di audit log (uji 3). Cek lagi setelah WAF/Cloudflare terpasang |
 | `FRONTEND_URL`, `OIDC_REDIRECT_URI`, `COMMDOCS_URL`, `SESSION_COOKIE_SECURE=false` | tetap `http://` | sama | HTTPS **bukan** bagian 9 Des (butuh Redirect URI baru di Hub, URL, dan cookie secure serentak) |
 | `KLIP_SAP_IMPORT_MOUNT` | **jangan disalin dari `.env` produksi** | | nilai di `.env` itu usang (`/mnt/synology/dev/KLIP/IMPORT DATA/...` tidak ada di ECS-DB maupun Zone B); kontainer produksi memasang `import-data/logistics-report` dan `import-data/claim` lewat overlay compose, yang berlaku sama di kedua host |
 
@@ -44,10 +47,17 @@ Bagian ini **mengoreksi** fase 0 sampai 5 di bawah dengan apa yang terbukti 2026
 4. **Sesi ke Postgres** (Fase 3) di A lalu B satu per satu; periksa `http_sessions` > 0.
 5. **ALB bobot kecil** (Fase 4), lalu 50:50. Pantau 5xx, logout acak, dan unggahan pertama lewat node B.
 6. **Failover** (Fase 5) hanya bila infra dan Ryan sepakat hari yang sama; selain itu tunda.
-7. **Cek akhir:** `ha-check.cjs --allow-production` (14 lulus), `ha-keepalive-check.cjs` ke kedua backend (65 detik), `--failover=300` dengan satu node dihentikan.
+7. **Cek akhir:** `ha-check.cjs --allow-production` (14 lulus), `ha-keepalive-check.cjs` ke kedua backend (90 detik, lebih panjang dari idle ALB 75 detik), `--failover=300` dengan satu node dihentikan.
 
 ### Jalan kembali
 Bobot ALB node B ke 0 lalu `docker stop klip-backend` di Zone B. Zona A tidak diubah selain `.env` (simpan `*.before-ha`). Bila sesi sudah di Postgres, kembali ke `memory` berarti login ulang lagi.
+
+### Syarat dari pilot ALB (2026-12-08) yang harus sama di produksi
+1. **Dua listener, bukan satu.** Rule "Host = nama publik, ke server group frontend" hanya di listener publik (80/443). Listener internal (13200 di pilot) hanya untuk backend. Bila nama publik ikut di listener internal, nginx FE yang meneruskan `Host` klien ke sana membuat loop (temuan 3). Nginx FE sudah memakai `Host klip-api-internal` tetap dan membawa nama asli di `X-Forwarded-Host`; backend membacanya lebih dulu untuk membedakan COD dari KLIP.
+2. **Server group:** backend (`/health/ready`), frontend KLIP (`/health`, port nginx FE), frontend COD (`/health`, port nginx COD; di pilot 8087). Health check 2 s x 2, draining 30 s, idle timeout 75 s, request timeout 120 s, X-Forwarded-For aktif.
+3. **COD** lewat nginx FE yang sama (template `docs/nginx/klip-ha-commdocs.conf.template`), hostname sendiri, dan `COMMDOCS_URL` di kedua backend diisi nama publik COD.
+4. **Penghentian terencana harus bersih** (`docker stop`, bukan mematikan nginx FE mendadak): tanpa drain, satu muat-ulang gagal sekitar 4 detik sebelum ALB mengeluarkan node (temuan 4).
+5. **Belum terbukti, putuskan sebelum atau sesudah Hari-H:** HTTPS dan cookie `secure` (`X-Forwarded-Proto` dari ALB), request timeout 120 s vs nginx 300 s (log lambat backend `slow request:` dan `SLOW_REQUEST_LOG_MS` menjawabnya setelah backend baru berjalan; log nginx tidak punya waktu permintaan), unggahan lintas zona ke NAS, tulis saat node mati.
 
 ### Keputusan yang menunggu Ryan
 Lingkup 9 Des (asumsi di atas atau hanya penyiapan), jam jendela login ulang, siapa yang mengatur bobot ALB (infra), dan apakah failover (Fase 5) masuk hari yang sama.

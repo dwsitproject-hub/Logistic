@@ -23,13 +23,13 @@ async function settle<T>(call: Promise<T>): Promise<T> {
     (v) => ({ v }),
     (e) => ({ e }),
   )
-  await vi.advanceTimersByTimeAsync(1000)
+  await vi.advanceTimersByTimeAsync(8000)
   const r = (await done) as { v?: T; e?: unknown }
   if ('e' in r) throw r.e
   return r.v as T
 }
 
-describe('a GET is tried once more after a transient failure', () => {
+describe('a GET is tried again after a transient failure', () => {
   it('a 502 from the proxy, then the answer: the user never sees the 502', async () => {
     fetchMock.mockResolvedValueOnce(status(502)).mockResolvedValueOnce(ok({ n: 1 }))
     const res = await settle(apiJson('/commercial-documents/files/1001032563'))
@@ -59,13 +59,24 @@ describe('a GET is tried once more after a transient failure', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it('only ONE retry: two 502s in a row are reported, with the plain message', async () => {
+  it('three more tries (after 1, 2 and 4 s), then the failure is reported with the plain message', async () => {
     fetchMock.mockResolvedValue(status(502))
     const err = await settle(apiJson('/x')).catch((e) => e)
     expect(err).toBeInstanceOf(ApiError)
     expect((err as ApiError).status).toBe(502)
     expect((err as ApiError).message).toContain('not reachable')
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+  })
+
+  it('a short outage of several seconds is ridden out: 502, 502, 502, then the answer', async () => {
+    fetchMock
+      .mockResolvedValueOnce(status(502))
+      .mockResolvedValueOnce(status(502))
+      .mockResolvedValueOnce(status(502))
+      .mockResolvedValueOnce(ok({ n: 2 }))
+    const res = await settle(apiJson('/x'))
+    expect(res.data).toEqual({ n: 2 })
+    expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 })
 

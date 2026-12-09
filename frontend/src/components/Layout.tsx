@@ -8,6 +8,7 @@ import { Button } from './ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './ui/tooltip'
 import { AppTourProvider, useAppTour } from './AppTourProvider'
 import { PageActivityFab } from './PageActivityFab'
+import { ConnectionBanner } from './ConnectionBanner'
 import { UserActivityTracker } from './UserActivityTracker'
 import { BookOpen, Bug, ChevronLeft, ChevronRight, Loader2, LogOut } from 'lucide-react'
 import { hubOpenBugReport, isHubSdkEnabled } from '@/lib/hubSdk'
@@ -357,6 +358,7 @@ function LayoutWithPermissions({
             Can&apos;t reach the server right now. Retrying automatically; you stay signed in.
           </div>
         )}
+        <ConnectionBanner suppressLost={perms.loadFailed && !perms.loaded} />
         <PageHeaderBusyProvider>
           <LayoutChrome
             user={user}

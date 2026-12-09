@@ -90,25 +90,29 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
 
 /** A gateway answer from the reverse proxy while the backend restarts. */
 const GATEWAY_STATUSES = new Set([502, 503, 504])
-const RETRY_DELAY_MS = 700
+/** Pauses before the 1st, 2nd and 3rd retry of a GET (about 7 s in all, the same as KLIP's frontend/src/lib/apiRetry.ts). */
+const RETRY_DELAYS_MS = [1000, 2000, 4000]
 
 /**
- * send(), and for a GET only, one more try after a dropped connection (fetch rejects with a TypeError) or a 502 / 503 / 504 from the proxy. A backend restart
- * during a deploy answered the files and history requests of an open document with an HTML 502 page, and the user saw an error for something a second try would
- * have fetched (Sentinel, 2026-10-21, on the old KLIP page). Any other answer, including a 4xx or 500, is the application's own and is returned as it is. A POST,
- * PUT or DELETE is never repeated: it could repeat its side effect.
+ * send(), and for a GET only, up to three more tries (after 1, 2 and 4 s) after a dropped connection (fetch rejects with a TypeError) or a 502 / 503 / 504 from the
+ * proxy. A backend restart during a deploy answered the files and history requests of an open document with an HTML 502 page, and the user saw an error for something
+ * a second try would have fetched (Sentinel, 2026-10-21, on the old KLIP page); behind the load balancer a node that goes away costs a few seconds, which the three
+ * tries ride out. Any other answer, including a 4xx or 500, is the application's own and is returned as it is. A POST, PUT or DELETE is never repeated: it could
+ * repeat its side effect.
  */
 async function sendWithRetry(path: string, options: RequestOptions): Promise<Response> {
   if ((options.method || 'GET') !== 'GET') return send(path, options)
-  try {
-    const res = await send(path, options)
-    if (!GATEWAY_STATUSES.has(res.status)) return res
-  } catch (err) {
-    if (!(err instanceof TypeError)) throw err
+  for (let attempt = 0; ; attempt++) {
+    const last = attempt >= RETRY_DELAYS_MS.length
+    try {
+      const res = await send(path, options)
+      if (last || !GATEWAY_STATUSES.has(res.status)) return res
+    } catch (err) {
+      if (last || !(err instanceof TypeError)) throw err
+    }
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]))
+    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   }
-  await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS))
-  if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
-  return send(path, options)
 }
 
 async function errorFrom(res: Response): Promise<ApiError> {

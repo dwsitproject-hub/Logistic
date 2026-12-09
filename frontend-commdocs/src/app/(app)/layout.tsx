@@ -25,7 +25,7 @@ const ICONS: Record<NavKey, typeof FileText> = {
 }
 
 export default function AppLayout({ children }: { children: ReactNode }) {
-  const { status, user, access, signOut, refresh } = useSession()
+  const { status, loadFailed, user, access, signOut, refresh } = useSession()
   const { toast } = useToast()
   const pathname = usePathname()
   const router = useRouter()
@@ -73,7 +73,14 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   if (status !== 'signedIn' || !user || !allowed) {
     return (
       <div className="center-page">
-        <Spinner />
+        <div style={{ display: 'grid', justifyItems: 'center', gap: 12 }}>
+          <Spinner />
+          {loadFailed && status === 'loading' ? (
+            <p role="status" style={{ color: '#92400e', textAlign: 'center' }}>
+              Can&apos;t reach the server right now. Retrying automatically; you stay signed in.
+            </p>
+          ) : null}
+        </div>
       </div>
     )
   }

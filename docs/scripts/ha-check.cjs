@@ -26,13 +26,15 @@ const password = args.password || process.env.HA_PASSWORD || '';
 
 const PRODUCTION = /kpndomain\.com|energi-up\.com|172\.28\.80\.|147\.139\.|8\.215\./i;
 const allowProduction = args['allow-production'] !== undefined && process.env.HA_ALLOW_PRODUCTION === 'yes';
+// The pilot's own public names (klip-pilot.*, cod-pilot.*) sit under kpndomain.com but are NOT production: they reach the pilot database (klip_pilot) through the pilot ALB rules.
+const PILOT_NAME = /^https?:\/\/(klip|cod)-pilot\.kpndomain\.com(:\d+)?(\/|$)/i;
 for (const url of [fe, be1, be2].filter(Boolean)) {
-  if (PRODUCTION.test(url) && !allowProduction) {
+  if (PRODUCTION.test(url) && !PILOT_NAME.test(url) && !allowProduction) {
     console.error(`REFUSED: ${url} looks like production. This check is for the pilot; for the cutover checks pass --allow-production AND set HA_ALLOW_PRODUCTION=yes.`);
     process.exit(2);
   }
 }
-if (allowProduction && [fe, be1, be2].some((url) => url && PRODUCTION.test(url))) console.log('NOTE: running against PRODUCTION (read-only plus one login with your own account).');
+if (allowProduction && [fe, be1, be2].some((url) => url && PRODUCTION.test(url) && !PILOT_NAME.test(url))) console.log('NOTE: running against PRODUCTION (read-only plus one login with your own account).');
 if (!fe) { console.error('usage: --fe=<frontend nginx url> [--be1=<url> --be2=<url> --email= --password=] | --failover=<n>'); process.exit(2); }
 
 const results = [];

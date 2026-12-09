@@ -7,6 +7,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
 import morgan from 'morgan';
+import { slowRequestLog } from './middleware/slowRequestLog';
 import cookieParser from 'cookie-parser';
 import dotenv from 'dotenv';
 import swaggerUi from 'swagger-ui-express';
@@ -135,6 +136,8 @@ app.use(
 );
 app.use(compression());
 app.use(morgan('combined', { stream: { write: (message) => logger.info(message.trim()) } }));
+// One warning line per request slower than SLOW_REQUEST_LOG_MS (default 20 s): the evidence for "is any real request longer than the ALB's 120 s timeout?" (the nginx log has no request time).
+app.use(slowRequestLog());
 app.use(cookieParser());
 app.use(createSessionMiddleware());
 app.post(

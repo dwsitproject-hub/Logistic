@@ -4,12 +4,15 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { accessFor, type Access } from './access'
 import { apiData, apiJson, getToken, setToken, setUnauthorizedHandler } from './api'
 import { hubIdentify, hubReset } from './hubSdk'
+import { isTransientLoadError, sessionRetryDelayMs } from './sessionRetry'
 import type { PermissionMap, SessionUser } from './types'
 
 type Status = 'loading' | 'signedIn' | 'signedOut'
 
 type Session = {
   status: Status
+  /** True while the session could not be read because the server did not answer (a transient failure). The user is still signed in; the load is retried by itself. */
+  loadFailed: boolean
   user: SessionUser | null
   access: Access
   /** Signs in and loads permissions. Resolves to whether the user must set a new password first. */
@@ -34,6 +37,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('loading')
   const [user, setUser] = useState<SessionUser | null>(null)
   const [permissions, setPermissions] = useState<PermissionMap>({})
+  const [loadFailed, setLoadFailed] = useState(false)
   const signingOut = useRef(false)
 
   const clear = useCallback(() => {
@@ -43,14 +47,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setStatus('signedOut')
   }, [])
 
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const retryAttempt = useRef(0)
+
   const load = useCallback(async () => {
+    if (retryTimer.current) {
+      clearTimeout(retryTimer.current)
+      retryTimer.current = null
+    }
     try {
       const [me, perms] = await Promise.all([apiData<SessionUser>('/auth/me'), loadPermissions()])
+      retryAttempt.current = 0
+      setLoadFailed(false)
       setUser(me)
       setPermissions(perms)
       setStatus('signedIn')
       hubIdentify(me)
-    } catch {
+    } catch (err) {
+      if (isTransientLoadError(err)) {
+        // The server could not answer right now (a node restarting behind the load balancer): the user is NOT signed out. Keep whatever is already loaded, keep the
+        // token, say so, and ask again with a growing pause. Only a real 401 (or an application answer) ends the session below.
+        setLoadFailed(true)
+        retryTimer.current = setTimeout(() => void load(), sessionRetryDelayMs(retryAttempt.current++))
+        return
+      }
+      setLoadFailed(false)
       clear()
     }
   }, [clear])
@@ -59,6 +80,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // Nothing to ask the server without a token; a KLIP session cookie on the same host would still sign the user in, which is
     // the same account - accept it.
     void load()
+    return () => {
+      if (retryTimer.current) clearTimeout(retryTimer.current)
+    }
   }, [load])
 
   const signOut = useCallback(
@@ -109,13 +133,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Session>(
     () => ({
       status,
+      loadFailed,
       user,
       access: user ? accessFor(user.role, permissions) : NO_ACCESS,
       signIn,
       signOut,
       refresh: load,
     }),
-    [status, user, permissions, signIn, signOut, load],
+    [status, loadFailed, user, permissions, signIn, signOut, load],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
