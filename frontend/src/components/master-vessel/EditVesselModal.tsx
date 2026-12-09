@@ -215,24 +215,9 @@ export function EditVesselModal({
 
         <div className={VESSEL_MODAL_BODY_CLASS}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Vessel Code (KLIP) and Vessel Code (DHM) are not shown on this form (both are read-only and assigned by the system). */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Vessel Code (SAP){mode === 'create' ? <span className="ml-1 font-normal text-gray-500">(optional)</span> : null}
-              </label>
-              <Input
-                value={mode === 'edit' ? form.vessel_codes_sap || form.vessel_code || '' : form.vessel_code_input ?? ''}
-                placeholder={mode === 'edit' ? '-' : 'Leave empty if not known yet'}
-                onChange={(e) => handleChange('vessel_code_input', e.target.value.toUpperCase())}
-                readOnly={mode === 'edit'}
-                disabled={readOnly || mode === 'edit'}
-              />
-              {mode === 'create' ? (
-                <p className="mt-1 text-xs text-gray-500">
-                  Filled in automatically when a SAP import brings a vessel with the same name.
-                </p>
-              ) : null}
-            </div>
+            {/* No vessel code is shown on this form (KLIP, DHM and SAP). KLIP and DHM codes are assigned by the system; the SAP code is
+                filled in automatically when a SAP import brings a vessel with the same name, so a vessel added here is saved without one
+                (provisional) and registers itself on that import. vessel_code_input stays empty, so no code is sent on create. */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Vessel Name</label>
               <Input
