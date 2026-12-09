@@ -161,7 +161,17 @@ export function DocumentDrawer({
     let alive = true
     setPreviewLoading(true)
     const held = justUploaded.current.get(viewed.id)
-    ;(held ? Promise.resolve({ blob: held as Blob }) : apiBlob(viewed.viewPath))
+    // The copy of the file that was just uploaded saves a download, but the browser can no longer read it when the source file was changed,
+    // moved or locked after the upload (the preview then said "could not be opened" for a file that is fine on the server). Any trouble
+    // reading it falls back to the stored version.
+    const fromServer = () => apiBlob(viewed.viewPath)
+    ;(held
+      ? held
+          .slice(0, 5)
+          .arrayBuffer()
+          .then(() => ({ blob: held as Blob }))
+          .catch(fromServer)
+      : fromServer())
       .then(async ({ blob }) => {
         const isImage = blob.type.startsWith('image/')
         let shown = blob
