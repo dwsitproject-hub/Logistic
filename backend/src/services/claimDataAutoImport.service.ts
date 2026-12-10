@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import { query } from '../database/connection';
 import logger from '../utils/logger';
 import { parseClaimDataWorkbook, type ClaimDataParseResult } from '../utils/claimDataWorkbook';
+import { isClaimFlatWorkbook, parseClaimFlatWorkbook, type ClaimFlatParseResult } from '../utils/claimFlatWorkbook';
 import {
   claimAutoImportOriginalDir,
   isClaimAutoImportFile,
@@ -11,16 +12,20 @@ import {
   pickNewestClaimFile,
 } from '../utils/claimAutoImportPaths';
 import { sha256File } from '../utils/sapAutoImportPaths';
-import { importClaimData, type ClaimDataImportResult } from './claimData.service';
+import { importClaimData, importClaimFlat, type ClaimDataImportResult } from './claimData.service';
 
 /**
  * Claim Data, from the folder SAP writes into (IT's share, mounted read-only). Two ways in, one result:
  *   - the schedule (CLAIM_AUTO_IMPORT_ENABLED, CLAIM_AUTO_IMPORT_CRON, default 07:00 Asia/Jakarta);
  *   - an administrator's Sync on the Import Claim Data page (the backup for when the schedule did not run).
  *
- * The newest OSCLAIM file in `original` is taken, and only when KLIP does not have those exact bytes yet (SHA-256 of the last imported file).
- * It is imported as OUTSTANDING: it replaces the outstanding snapshot, exactly as the manual import does, and its "data as of" is the date the file was
- * written. Realised claims are not read from this folder. Every run leaves a row in claim_data_auto_import_runs.
+ * The newest claim file in `original` ("OS Claim from 01 Jan 2026 to 09 Dec 2026.xlsx", or an old OSCLAIM_... file) is taken, and only when KLIP does
+ * not have those exact bytes yet (SHA-256 of the last imported file). Its "data as of" is the date the file was written. Every run leaves a row in
+ * claim_data_auto_import_runs.
+ *   - The flat report (one sheet, TYPE CLAIM + Status columns): CR rows replace the outstanding snapshot, CM rows are upserted as realised claims,
+ *     X / XX rows are skipped (claimData.service importClaimFlat).
+ *   - An old OSCLAIM file: imported as OUTSTANDING only, exactly as the manual import does.
+ * The .txt printouts SAP drops beside it (Request / Approved / Cancel / WO) are not read: the xlsx already holds them.
  */
 
 export type ClaimAutoImportOutcome = 'imported' | 'unchanged' | 'no_file' | 'source_missing' | 'failed';
@@ -50,9 +55,11 @@ export type ClaimAutoImportDeps = {
   dirExists: (dir: string) => boolean;
   listFiles: (dir: string) => Array<{ fileName: string; mtimeMs: number }>;
   hashFile: (filePath: string) => Promise<string>;
-  parseFile: (filePath: string) => { parsed: ClaimDataParseResult } | { error: string };
+  parseFile: (filePath: string) => { parsed: ClaimDataParseResult; flat?: ClaimFlatParseResult } | { error: string };
   lastImportedHash: () => Promise<string | null>;
   importOutstanding: (args: { fileName: string; dataAsOf: string; userId: string | null; parsed: ClaimDataParseResult }) => Promise<ClaimDataImportResult>;
+  /** The flat report: outstanding and realised in one go. */
+  importFlat: (args: { fileName: string; dataAsOf: string; userId: string | null; flat: ClaimFlatParseResult }) => Promise<ClaimDataImportResult>;
   recordRun: (run: {
     trigger: ClaimAutoImportTrigger;
     startedAt: Date;
@@ -79,6 +86,11 @@ const defaultDeps: ClaimAutoImportDeps = {
     } catch (error) {
       return { error: `The file could not be read as an Excel workbook (${error instanceof Error ? error.message : String(error)}).` };
     }
+    if (isClaimFlatWorkbook(wb)) {
+      const flat = parseClaimFlatWorkbook(wb);
+      if (flat.os.errors.length > 0) return { error: flat.os.errors.join(' ') };
+      return { parsed: flat.os, flat };
+    }
     const parsed = parseClaimDataWorkbook(wb, 'os');
     if (parsed.errors.length > 0) return { error: parsed.errors.join(' ') };
     return { parsed };
@@ -88,6 +100,7 @@ const defaultDeps: ClaimAutoImportDeps = {
     return r.rows[0]?.file_hash ? String(r.rows[0].file_hash) : null;
   },
   importOutstanding: ({ fileName, dataAsOf, userId, parsed }) => importClaimData({ kind: 'os', fileName, userId, dataAsOf, parsed }),
+  importFlat: ({ fileName, dataAsOf, userId, flat }) => importClaimFlat({ fileName, userId, dataAsOf, flat }),
   recordRun: async ({ trigger, startedAt, startedBy, result, fileHash, fileMtime }) => {
     await query(
       `INSERT INTO claim_data_auto_import_runs
@@ -136,7 +149,7 @@ export async function runClaimAutoImport(
     } else {
       const newest = pickNewestClaimFile(deps.listFiles(dir));
       if (!newest) {
-        result = empty('no_file', null, 'No claim file in the folder (the name must start with "OSCLAIM"). CLAIM_AUTO_IMPORT_FILE_PATTERN changes the rule.');
+        result = empty('no_file', null, 'No claim file in the folder (the name must start with "OS Claim" or "OSCLAIM"). CLAIM_AUTO_IMPORT_FILE_PATTERN changes the rule.');
       } else {
         const filePath = path.join(dir, newest.fileName);
         fileMtime = new Date(newest.mtimeMs);
@@ -151,12 +164,14 @@ export async function runClaimAutoImport(
             // An empty file must not replace the snapshot: that would wipe every outstanding claim.
             result = empty('failed', newest.fileName, 'The file has no claim rows, so the outstanding snapshot was left as it is.');
           } else {
-            const imported = await deps.importOutstanding({
-              fileName: newest.fileName,
-              dataAsOf: jakartaDateOfMtime(newest.mtimeMs),
-              userId: startedBy,
-              parsed: read.parsed,
-            });
+            const imported = read.flat
+              ? await deps.importFlat({ fileName: newest.fileName, dataAsOf: jakartaDateOfMtime(newest.mtimeMs), userId: startedBy, flat: read.flat })
+              : await deps.importOutstanding({
+                  fileName: newest.fileName,
+                  dataAsOf: jakartaDateOfMtime(newest.mtimeMs),
+                  userId: startedBy,
+                  parsed: read.parsed,
+                });
             result = {
               outcome: 'imported',
               fileName: newest.fileName,
