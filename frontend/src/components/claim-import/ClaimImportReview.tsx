@@ -61,6 +61,10 @@ export function ClaimImportReview({ fileName, fileSize, dataAsOf, onDataAsOf, ma
           {CLAIM_KIND_MODE.os}
           {dataAsOf ? ` (data as of ${formatDateDMY(dataAsOf)})` : ''}. Claims that are not in this file disappear from the Outstanding view.
         </p>
+        <p className="text-xs text-gray-500">
+          The OS Claim report also carries the claims already made: its CM rows are saved as Realised (added per CR number, nothing removed), and rows with
+          status X or XX are skipped. Only its CR rows form the Outstanding snapshot.
+        </p>
       </div>
 
       <div className="flex justify-end gap-2">
