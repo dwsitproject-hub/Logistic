@@ -26,8 +26,8 @@ export function claimAutoImportOriginalDir(): string {
   return resolveAutoImportSubdir(claimAutoImportRootDir(), 'original');
 }
 
-/** The OSCLAIM export. SAP names it `OSCLAIM_ALLREGION_...`; CLAIM_AUTO_IMPORT_FILE_PATTERN (a regular expression, case-insensitive) changes the rule if that name changes. */
-export const CLAIM_AUTO_IMPORT_DEFAULT_FILE_PATTERN = '^OSCLAIM';
+/** The claim export: the macro team's `OS Claim from 01 Jan 2026 to 09 Dec 2026.xlsx` (since December 2026), or the old SAP `OSCLAIM_ALLREGION_...`; CLAIM_AUTO_IMPORT_FILE_PATTERN (a regular expression, case-insensitive) changes the rule if that name changes. */
+export const CLAIM_AUTO_IMPORT_DEFAULT_FILE_PATTERN = '^OS ?CLAIM';
 
 export function claimAutoImportFilePattern(): RegExp {
   const configured = String(process.env.CLAIM_AUTO_IMPORT_FILE_PATTERN || '').trim();

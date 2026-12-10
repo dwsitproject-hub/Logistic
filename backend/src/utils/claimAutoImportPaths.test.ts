@@ -14,6 +14,8 @@ describe('isClaimAutoImportFile', () => {
   it('takes the OSCLAIM export, in any case, as .xls or .xlsx', () => {
     expect(isClaimAutoImportFile('OSCLAIM_ALLREGION_MUTU SUSUT_JAN S.D OKT 2026.xls')).toBe(true);
     expect(isClaimAutoImportFile('osclaim_allregion.XLSX')).toBe(true);
+    expect(isClaimAutoImportFile('OS Claim from 01 Jan 2026 to 09 Dec 2026.xlsx')).toBe(true);
+    expect(isClaimAutoImportFile('ApprovedP1.txt')).toBe(false);
   });
   it('leaves other files in the folder alone', () => {
     expect(isClaimAutoImportFile('REALCLAIM_ALLREGION.xls')).toBe(false);
@@ -26,7 +28,7 @@ describe('isClaimAutoImportFile', () => {
     expect(isClaimAutoImportFile('CLAIM_ALL_2026.xlsx')).toBe(true);
     expect(isClaimAutoImportFile('OSCLAIM_ALLREGION.xls')).toBe(false);
     process.env.CLAIM_AUTO_IMPORT_FILE_PATTERN = '([';
-    expect(claimAutoImportFilePattern().source).toBe('^OSCLAIM');
+    expect(claimAutoImportFilePattern().source).toBe('^OS ?CLAIM');
   });
 });
 

@@ -20,6 +20,7 @@ function deps(over: Partial<ClaimAutoImportDeps> = {}) {
     parseFile: () => ({ parsed: PARSED }),
     lastImportedHash: async () => 'hash-old',
     importOutstanding: vi.fn(async () => IMPORTED),
+    importFlat: vi.fn(async () => IMPORTED),
     recordRun: async ({ result, fileHash, trigger }) => {
       recorded.push({ outcome: result.outcome, file: result.fileName, hash: fileHash, trigger });
     },
@@ -109,5 +110,16 @@ describe('runClaimAutoImport', () => {
     expect(second).toMatchObject({ outcome: 'failed', detail: 'An import is already running.' });
     release();
     await first;
+  });
+});
+
+describe('runClaimAutoImport: the flat report', () => {
+  it('imports outstanding and realised together, and not through the outstanding-only path', async () => {
+    const flat = { os: PARSED, real: PARSED, withdrawnCrNos: [], statusCounts: {} } as never;
+    const { d } = deps({ parseFile: () => ({ parsed: PARSED, flat }) });
+    const r = await runClaimAutoImport({ trigger: 'cron' }, d);
+    expect(r.outcome).toBe('imported');
+    expect(d.importFlat).toHaveBeenCalledWith({ fileName: FILE, dataAsOf: '2026-11-12', userId: null, flat });
+    expect(d.importOutstanding).not.toHaveBeenCalled();
   });
 });

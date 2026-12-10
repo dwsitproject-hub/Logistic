@@ -2,7 +2,8 @@ import type { PoolClient } from 'pg';
 import { getClient, query } from '../database/connection';
 import logger from '../utils/logger';
 import type { ClaimDataKind, ClaimDataParseResult, ClaimDataRow } from '../utils/claimDataWorkbook';
-import { normalizeClaimMutuCommodity, unitForDest } from '../utils/claimMutuWorkbook';
+import { CLAIM_MUTU_DEST_UNITS, normalizeClaimMutuCommodity, unitForDest } from '../utils/claimMutuWorkbook';
+import type { ClaimFlatParseResult } from '../utils/claimFlatWorkbook';
 
 /**
  * Claim Data import: the OSCLAIM / REALCLAIM pair that feeds Shortage Claim and Quality Claim.
@@ -232,15 +233,56 @@ b2b_cid AS (
 )`;
 
 const DERIVED_TABLES = [
-  { table: 'claim_susut_rows', imports: 'claim_susut_imports', ext: true, mutu: false, os: true },
-  { table: 'claim_susut_real_rows', imports: 'claim_susut_imports', ext: false, mutu: false, os: false },
-  { table: 'claim_mutu_rows', imports: 'claim_mutu_imports', ext: true, mutu: true, os: true },
-  { table: 'claim_mutu_real_rows', imports: 'claim_mutu_imports', ext: false, mutu: true, os: false },
+  { table: 'claim_susut_rows', imports: 'claim_susut_imports', ext: true, mutu: false, os: true, commodityCol: 'commodity' },
+  { table: 'claim_susut_real_rows', imports: 'claim_susut_imports', ext: false, mutu: false, os: false, commodityCol: 'commodity' },
+  { table: 'claim_mutu_rows', imports: 'claim_mutu_imports', ext: true, mutu: true, os: true, commodityCol: 'product' },
+  { table: 'claim_mutu_real_rows', imports: 'claim_mutu_imports', ext: false, mutu: true, os: false, commodityCol: 'commodity' },
 ] as const;
+
+/**
+ * The flat claim report has no commodity or destination columns. Both are read from the claim's PO in the Logistics Report: the contract's product,
+ * and the discharge destination turned into the DEST code the pages use (BONTANG -> BTG, TANJUNG PURA -> KJG ...; checked against 400+ claims whose
+ * old OSCLAIM file stated both: the pairing is one to one). Only an EMPTY value is filled - what a file states is never overwritten - and a PO the
+ * Logistics Report does not know stays empty. KARAWANG has two codes in the unit table; KRW is the one the claim files use.
+ */
+const DEST_CODE_BY_NAME: Record<string, string> = (() => {
+  const byName: Record<string, string> = {};
+  for (const [code, name] of Object.entries(CLAIM_MUTU_DEST_UNITS)) if (!(name in byName) || code === 'KRW') byName[name] = code;
+  return byName;
+})();
+const sqlLiteral = (v: string) => `'${v.replace(/'/g, "''")}'`;
+const DEST_VALUES_SQL = Object.entries(DEST_CODE_BY_NAME)
+  .map(([name, code]) => `(${sqlLiteral(name)}, ${sqlLiteral(code)})`)
+  .join(', ');
 
 /** Refresh b2b_status (and is_b2b on Mutu) and OUTSTANDING DAYS on every claim_data row. */
 export async function refreshClaimDataDerived(exec: Exec = { query } as Exec): Promise<void> {
   for (const t of DERIVED_TABLES) {
+    await exec.query(
+      `WITH po AS (
+  SELECT UPPER(TRIM(c.po_number)) AS k,
+         MAX(UPPER(NULLIF(TRIM(c.product), ''))) AS product,
+         MAX(UPPER(NULLIF(TRIM(s.discharge_destination), ''))) AS discharge
+  FROM contracts c
+  LEFT JOIN contract_latest_spd_snapshot s ON s.contract_number = c.contract_id
+  WHERE NULLIF(TRIM(c.po_number), '') IS NOT NULL
+  GROUP BY 1
+),
+x AS (
+  SELECT r.id, po.product, d.code, d.name AS unit_name
+  FROM ${t.table} r
+  JOIN ${t.imports} i ON i.id = r.import_id AND i.source_kind = 'claim_data'
+  JOIN po ON po.k = UPPER(NULLIF(TRIM(r.po_number), ''))
+  LEFT JOIN (VALUES ${DEST_VALUES_SQL}) AS d(name, code) ON d.name = po.discharge
+  WHERE r.${t.commodityCol} IS NULL OR r.dest IS NULL
+)
+UPDATE ${t.table} r
+   SET ${t.commodityCol} = COALESCE(r.${t.commodityCol}, x.product),
+       dest = COALESCE(r.dest, x.code)${t.mutu ? ", unit = COALESCE(r.unit, x.unit_name)" : ''}
+  FROM x
+ WHERE r.id = x.id
+   AND ((r.${t.commodityCol} IS NULL AND x.product IS NOT NULL) OR (r.dest IS NULL AND x.code IS NOT NULL))`,
+    );
     await exec.query(
       `WITH ${B2B_CTES},
 x AS (
@@ -328,6 +370,8 @@ export async function importClaimData(args: {
   userId: string | null;
   dataAsOf: string | null;
   parsed: ClaimDataParseResult;
+  /** Real only: CR numbers whose realised claim is withdrawn (the flat report lists them as X / XX). */
+  withdrawCrNos?: string[];
 }): Promise<ClaimDataImportResult> {
   const { kind, fileName, userId, dataAsOf, parsed } = args;
   const today = todayJakarta();
@@ -384,7 +428,7 @@ export async function importClaimData(args: {
         return res.rowCount ?? 0;
       };
       // A CR is one claim: if its type changed between uploads it must not survive on the other side.
-      const allCr = parsed.rows.map((r) => r.crNo);
+      const allCr = [...parsed.rows.map((r) => r.crNo), ...(args.withdrawCrNos ?? [])];
       replaced += await del('claim_susut_real_rows', 'claim_susut_imports', allCr);
       replaced += await del('claim_mutu_real_rows', 'claim_mutu_imports', allCr);
       inserted += await insertRows(client, SUSUT_REAL, susut, susutImportId, today, susutErrors);
@@ -471,4 +515,34 @@ export async function importClaimData(args: {
   } finally {
     client.release();
   }
+}
+
+/**
+ * The flat report carries both halves: its CR rows replace the outstanding snapshot, its CM rows are upserted into the realised claims
+ * (and a realised claim the report now lists as X / XX is withdrawn). Two imports, one result: the totals add up, the upload id is the outstanding one.
+ */
+export async function importClaimFlat(args: {
+  fileName: string;
+  userId: string | null;
+  dataAsOf: string | null;
+  flat: ClaimFlatParseResult;
+}): Promise<ClaimDataImportResult> {
+  const { fileName, userId, dataAsOf, flat } = args;
+  const os = await importClaimData({ kind: 'os', fileName, userId, dataAsOf, parsed: flat.os });
+  const real = await importClaimData({ kind: 'real', fileName, userId, dataAsOf, parsed: flat.real, withdrawCrNos: flat.withdrawnCrNos });
+  return {
+    uploadId: os.uploadId,
+    kind: 'os',
+    totalRows: os.totalRows + real.totalRows,
+    susutRows: os.susutRows + real.susutRows,
+    mutuRows: os.mutuRows + real.mutuRows,
+    insertedRows: os.insertedRows + real.insertedRows,
+    replacedRows: os.replacedRows + real.replacedRows,
+    failedRows: os.failedRows + real.failedRows,
+    b2b: os.b2b + real.b2b,
+    direct: os.direct + real.direct,
+    unmatched: os.unmatched + real.unmatched,
+    warnings: [...new Set([...os.warnings, ...real.warnings])],
+    errors: [...os.errors, ...real.errors],
+  };
 }

@@ -4,7 +4,8 @@ import { AuthRequest } from '../middleware/auth';
 import { query } from '../database/connection';
 import logger from '../utils/logger';
 import { parseClaimDataWorkbook, type ClaimDataKind } from '../utils/claimDataWorkbook';
-import { importClaimData } from '../services/claimData.service';
+import { importClaimData, importClaimFlat } from '../services/claimData.service';
+import { isClaimFlatWorkbook, parseClaimFlatWorkbook } from '../utils/claimFlatWorkbook';
 import {
   claimAutoImportCron,
   isClaimAutoImportEnabled,
@@ -41,6 +42,16 @@ export const uploadClaimData = async (req: AuthRequest, res: Response) => {
     } catch (e) {
       logger.warn('Claim Data: workbook could not be read', { error: String((e as Error)?.message || e) });
       return res.status(400).json({ success: false, error: { message: 'The file could not be read as an Excel workbook.' } });
+    }
+
+    // The flat report (TYPE CLAIM + Status columns) carries outstanding and realised together: the chosen kind does not matter for it.
+    if (isClaimFlatWorkbook(wb)) {
+      const flat = parseClaimFlatWorkbook(wb);
+      if (flat.os.errors.length > 0) {
+        return res.status(400).json({ success: false, error: { message: flat.os.errors.join(' ') } });
+      }
+      const result = await importClaimFlat({ fileName: file.originalname, userId: req.user?.id ?? null, dataAsOf: asOfRaw || null, flat });
+      return res.json({ success: true, data: { ...result, sheetsRead: 1, subtotalRowsSkipped: 0 } });
     }
 
     const parsed = parseClaimDataWorkbook(wb, kind);
