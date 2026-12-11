@@ -441,8 +441,11 @@ describe('truckingActualsTemplate', () => {
     expect(sheet.I5?.v).toBe(40)
     expect(sheet.A4).toBeUndefined()
     expect(sheet['!ref']).toMatch(/5$/)
-    // nothing in the date columns of the TOTAL row
-    expect(sheet.J5).toBeUndefined()
+    // a SUM under each daily plan date column: EXT-A has 25 MT today and 15 MT tomorrow
+    expect(sheet.J5?.f).toBe('SUM(J2:J3)')
+    expect(sheet.J5?.v).toBe(25)
+    expect(sheet.K5?.f).toBe('SUM(K2:K3)')
+    expect(sheet.K5?.v).toBe(15)
 
     const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: true }) as unknown[][]
     const parsed = parseTruckingWidePlanningTemplateMatrix(matrix.filter((r) => r.some((c) => String(c) !== '')))

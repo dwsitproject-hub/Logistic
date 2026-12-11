@@ -593,9 +593,8 @@ export const TEMPLATE_TOTAL_ROW_LABEL = 'TOTAL'
  * Appends a TOTAL row under the wide planning template: a live SUM of OS Qty (MT) and Plan Qty (MT).
  *
  * It sits one blank row below the data so Excel's sort/filter and Ctrl+A leave it alone, and it
- * fills only the label, OS Qty and Plan Qty cells. The date columns stay empty on purpose: the
- * upload parser skips a row with no Contract Ext No / PO and no date quantity, but it would reject
- * the TOTAL row as "Contract Ext No or PO is required" if a daily sum sat in a date column.
+ * fills the label, OS Qty, Plan Qty and a SUM under every daily plan date column. The upload parser
+ * skips a row whose first cell is TEMPLATE_TOTAL_ROW_LABEL, so those daily sums are never read as a plan.
  *
  * Only the XLSX export gets it. The CSV and the failed-rows file are built from the matrix, which
  * stays data-only, so the upload and per-row Plan Qty formulas never see this row.
@@ -616,13 +615,17 @@ function appendWideTemplateTotalRow(ws: XLSX.WorkSheet, matrix: string[][]): voi
 
   let osSum = 0
   let planSum = 0
+  const dateSums = new Map<number, number>()
   for (let r = 1; r <= lastDataRow; r += 1) {
     const row = matrix[r] ?? []
     const os = parseTemplateQtyMtCell(row[osQtyColIdx])
     if (os != null) osSum += Math.round(os)
     for (let c = UNPLANNED_TEMPLATE_FIRST_DATE_COL_INDEX; c <= lastDateColIdx; c += 1) {
       const qtyMt = parseTemplateQtyMtCell(row[c])
-      if (qtyMt != null) planSum += qtyMt
+      if (qtyMt != null) {
+        planSum += qtyMt
+        dateSums.set(c, (dateSums.get(c) ?? 0) + qtyMt)
+      }
     }
   }
 
@@ -641,6 +644,9 @@ function appendWideTemplateTotalRow(ws: XLSX.WorkSheet, matrix: string[][]): voi
     f: sumFormula(planQtyColIdx),
     t: 'n',
     v: planSum,
+  }
+  for (let c = UNPLANNED_TEMPLATE_FIRST_DATE_COL_INDEX; c <= lastDateColIdx; c += 1) {
+    ws[XLSX.utils.encode_cell({ r: totalRow, c })] = { f: sumFormula(c), t: 'n', v: dateSums.get(c) ?? 0 }
   }
 
   const range = XLSX.utils.decode_range(ws['!ref'] ?? 'A1')
@@ -869,6 +875,8 @@ export function parseTruckingWidePlanningTemplateMatrix(matrix: unknown[][]): {
     const cells = matrix[rIdx] ?? []
     const { contractExtNo, poNumber } = resolveWideTemplateRowKeys(headerRow, cells)
     const rowNumber = rIdx + 1
+    // The TOTAL row of the downloaded template (daily SUMs) is not data.
+    if (cellToString(cells[0]).trim().toUpperCase() === TEMPLATE_TOTAL_ROW_LABEL) continue
     const hasAnyQty = dateColumns.some(({ colIndex }) => cellToString(cells[colIndex]) !== '')
 
     if (!contractExtNo && !poNumber && !hasAnyQty) continue
