@@ -108,20 +108,20 @@ export function TruckingBySupplierView({
       {error ? <div className="px-4 py-6 text-sm text-red-600">{error}</div> : null}
       {truncated ? <div className="px-4 py-2 text-xs text-amber-700">Showing the first 20,000 rows only; narrow the filters.</div> : null}
       <div className="max-h-[70vh] overflow-auto">
-        <table className="w-full min-w-[1200px] border-collapse text-sm">
+        <table className="w-full min-w-[1000px] border-collapse text-sm">
           <thead className="sticky top-0 z-10 bg-gray-50 shadow-[0_1px_0_0_#e5e7eb]">
             <tr className="text-left text-xs text-gray-500">
               <th className="px-2 py-2 font-medium">Incoterm / Group / Supplier</th>
-              <th className="px-2 py-2 font-medium">Contract Ext No</th>
-              <th className="px-2 py-2 font-medium">PO</th>
-              <th className="px-2 py-2 font-medium">Trucking Owner</th>
-              <th className="px-2 py-2 font-medium">Due Date Delivery End</th>
-              <th className="px-2 py-2 font-medium">Contract Date</th>
-              <th className="px-2 py-2 font-medium">Cargo Readiness</th>
-              <th className="px-2 py-2 font-medium">Last Receive Date</th>
-              <th className="px-2 py-2 font-medium">Due Date Payment</th>
-              <th className="px-2 py-2 text-right font-medium">Contract Qty (Kg)</th>
-              <th className="px-2 py-2 text-right font-medium">Outstanding Qty (Kg)</th>
+              <th className="px-2 py-2 align-bottom font-medium leading-tight whitespace-normal max-w-[6.5rem]">Contract Ext No</th>
+              <th className="px-2 py-2 align-bottom font-medium leading-tight whitespace-normal max-w-[6.5rem]">PO</th>
+              <th className="px-2 py-2 align-bottom font-medium leading-tight whitespace-normal max-w-[6.5rem]">Trucking Owner</th>
+              <th className="px-2 py-2 align-bottom font-medium leading-tight whitespace-normal max-w-[6.5rem]">Due Date Delivery End</th>
+              <th className="px-2 py-2 align-bottom font-medium leading-tight whitespace-normal max-w-[6.5rem]">Contract Date</th>
+              <th className="px-2 py-2 align-bottom font-medium leading-tight whitespace-normal max-w-[6.5rem]">Cargo Readiness</th>
+              <th className="px-2 py-2 align-bottom font-medium leading-tight whitespace-normal max-w-[6.5rem]">Last Receive Date</th>
+              <th className="px-2 py-2 align-bottom font-medium leading-tight whitespace-normal max-w-[6.5rem]">Due Date Payment</th>
+              <th className="px-2 py-2 text-right align-bottom font-medium leading-tight whitespace-normal max-w-[6.5rem]">Contract Qty (Kg)</th>
+              <th className="px-2 py-2 text-right align-bottom font-medium leading-tight whitespace-normal max-w-[6.5rem]">Outstanding Qty (Kg)</th>
             </tr>
           </thead>
           <tbody>
