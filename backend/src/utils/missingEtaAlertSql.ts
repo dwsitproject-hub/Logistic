@@ -249,30 +249,54 @@ export function buildContractsMissingEtaNearCargoReadinessSql(): string {
         c.transport_mode,
         TO_CHAR(c.cargo_readiness_date, 'YYYY-MM-DD') AS cargo_readiness_date,
         (c.cargo_readiness_date - CURRENT_DATE) AS days_to_cargo_readiness,
-        NOT EXISTS (
-          SELECT 1 FROM shipments s
-          WHERE s.contract_id = c.id
-            AND (
-              s.eta_arrival IS NOT NULL
-              OR s.eta_berthed IS NOT NULL
-              OR s.eta_loading_start IS NOT NULL
-              OR s.eta_loading_complete IS NOT NULL
-              OR s.eta_sailed IS NOT NULL
+        -- Only shipments / trucking operations still running count: a Completed or Cancelled one needs no ETA. A contract whose operations are ALL
+        -- finished or cancelled is not missing an ETA; a contract with no operation yet still is (not planned).
+        (
+          NOT EXISTS (
+            SELECT 1 FROM shipments s
+            WHERE s.contract_id = c.id
+              AND COALESCE(s.status, '') NOT IN ('COMPLETED', 'CANCELLED')
+              AND (
+                s.eta_arrival IS NOT NULL
+                OR s.eta_berthed IS NOT NULL
+                OR s.eta_loading_start IS NOT NULL
+                OR s.eta_loading_complete IS NOT NULL
+                OR s.eta_sailed IS NOT NULL
+              )
+          )
+          AND (
+            NOT EXISTS (SELECT 1 FROM shipments s0 WHERE s0.contract_id = c.id)
+            OR EXISTS (
+              SELECT 1 FROM shipments s1
+              WHERE s1.contract_id = c.id AND COALESCE(s1.status, '') NOT IN ('COMPLETED', 'CANCELLED')
             )
+          )
         ) AS sea_missing_eta,
-        NOT EXISTS (
-          SELECT 1 FROM trucking_operations t
-          WHERE t.contract_id = c.id
-            AND (
-              t.eta_delivery_start_date IS NOT NULL
-              OR t.eta_delivery_end_date IS NOT NULL
-              OR t.eta_trucking_start_date IS NOT NULL
-              OR t.eta_trucking_completion_date IS NOT NULL
+        (
+          NOT EXISTS (
+            SELECT 1 FROM trucking_operations t
+            WHERE t.contract_id = c.id
+              AND COALESCE(t.status, '') NOT IN ('COMPLETED', 'CANCELLED')
+              AND (
+                t.eta_delivery_start_date IS NOT NULL
+                OR t.eta_delivery_end_date IS NOT NULL
+                OR t.eta_trucking_start_date IS NOT NULL
+                OR t.eta_trucking_completion_date IS NOT NULL
+              )
+          )
+          AND (
+            NOT EXISTS (SELECT 1 FROM trucking_operations t0 WHERE t0.contract_id = c.id)
+            OR EXISTS (
+              SELECT 1 FROM trucking_operations t1
+              WHERE t1.contract_id = c.id AND COALESCE(t1.status, '') NOT IN ('COMPLETED', 'CANCELLED')
             )
+          )
         ) AS land_missing_eta
       FROM contracts c
       WHERE c.cargo_readiness_date IS NOT NULL
         AND c.cargo_readiness_date <= CURRENT_DATE + INTERVAL '${MISSING_ETA_ALERT_CARGO_READINESS_WINDOW_DAYS} days'
+        -- Contract Date year-to-date, like the Contracts page's default YTD: a contract from last year would be in the email but not on that page.
+        AND c.contract_date >= DATE_TRUNC('year', CURRENT_DATE)
         AND ${sqlContractImportStatusIsOpenExpr(SQL_CONTRACT_IMPORT_STATUS)}
     )
     SELECT

@@ -120,7 +120,7 @@ export function buildContractEtaReminderEmailHtml(
             <tr>
               <td style="padding:20px 24px 8px;">
                 <p style="margin:0 0 12px;font-size:14px;line-height:1.5;">
-                  The following <strong>${rows.length}</strong> open contract${rows.length === 1 ? '' : 's'} have a
+                  The following <strong>${rows.length}</strong> open contract${rows.length === 1 ? '' : 's'} (Contract Date this year) have a
                   <strong>Cargo Readiness Date</strong> within the next ${MISSING_ETA_ALERT_CARGO_READINESS_WINDOW_DAYS} days (or already passed) but do not yet
                   have a planned ETA for Shipment or Trucking. Please update the ETA in KLIP as soon as possible to
                   avoid delays.
