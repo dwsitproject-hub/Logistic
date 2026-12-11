@@ -46,9 +46,11 @@ describe('shipmentColumns', () => {
 
     expect(SHIPMENT_COLUMN_LAYOUT_VERSION).toBe('shipments-columns-v12')
 
-    expect(SHIPMENT_DEFAULT_VISIBLE_COLUMN_IDS.slice(0, 5)).toEqual([
+    expect(SHIPMENT_DEFAULT_VISIBLE_COLUMN_IDS.slice(0, 6)).toEqual([
 
       'status',
+
+      'payment_status',
 
       'pre_planned_group',
 

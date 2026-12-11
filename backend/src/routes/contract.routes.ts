@@ -24,6 +24,7 @@ import {
   updateContract,
   bulkUpdateCargoReadiness,
 } from '../controllers/contract.controller';
+import { getContractPaymentStatusMap } from '../controllers/contractPaymentStatus.controller';
 import { createContractRemark, getContractRemarks } from '../controllers/remarks.controller';
 import { authenticateToken, authorize, authorizePermission } from '../middleware/auth';
 import { auditLog } from '../middleware/audit';
@@ -92,6 +93,8 @@ router.get('/filter-options/group-plants', getContractFilterGroupPlants);
 router.get('/filter-options/master-group-plants', getContractFilterMasterGroupPlants);
 router.get('/filter-options/b2b-flags', getContractFilterB2bFlags);
 router.get('/buyers', getDistinctBuyers);
+// Payment Status of the contracts on a Shipments / Trucking page (same rule as the Contracts page).
+router.get('/payment-status', getContractPaymentStatusMap);
 
 /**
  * @swagger

@@ -966,6 +966,7 @@ export async function loadLatePerformanceRows(filters: LatePerformanceFilters): 
   return promise;
 }
 
+/** SAP / payments dates as a calendar Date (exported for the payment status; same parser the contract cycles use). */
 const due = (v: unknown): Date | null => {
   if (v == null) return null;
   if (v instanceof Date && !Number.isNaN(v.getTime())) return v;
@@ -2123,3 +2124,5 @@ export async function runLatePerformance(req: AuthRequest, part: LatePerformance
     ...aggregated,
   };
 }
+
+export { due as parseSapCalendarDate };

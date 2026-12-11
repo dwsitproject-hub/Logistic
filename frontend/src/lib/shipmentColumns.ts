@@ -71,6 +71,8 @@ export const SHIPMENT_DEFAULT_VISIBLE_COLUMN_IDS: readonly string[] = [
 
   'status',
 
+  'payment_status',
+
   'pre_planned_group',
 
   'late_indicator',

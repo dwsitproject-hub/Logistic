@@ -18,6 +18,13 @@ import {
   LIST_FILTER_FIELDS_ROW_CLASS,
 } from '@/components/shared/ListFilterPanel'
 import api from '@/lib/api'
+import { PaymentStatusBadge } from '@/components/shared/PaymentStatusBadge'
+import { rowContractNumbers, rowPaymentStatus } from '@/lib/contractPaymentStatus'
+import { useContractPaymentStatuses } from '@/lib/useContractPaymentStatuses'
+import { TruckingBySupplierView } from '@/components/trucking/TruckingBySupplierView'
+import { TruckingDailyIncomingView } from '@/components/trucking/TruckingDailyIncomingView'
+import { TRUCKING_ALL_ROWS_PAGE_SIZE, useTruckingAllRows } from '@/lib/useTruckingAllRows'
+import { SUPPLIER_VIEW_INCOTERMS } from '@/lib/truckingSupplierViews'
 import { previewMimeType } from '@/lib/documentView'
 import { DocumentPreviewDialog, type PreviewableDocument } from '@/components/shared/DocumentPreviewDialog'
 import { describeTruckingSummaryFreshness } from '@/lib/truckingSummaryFreshness'
@@ -1178,6 +1185,8 @@ function TruckingPageContent() {
 
   // View tabs
   const [activeTab, setActiveTab] = useState<'list' | 'calendar'>('list')
+  // How the list is read: By PO (the table), By Supplier (Franco / Loco tree) or Daily Incoming (WB qty per supplier and day).
+  const [tableMode, setTableMode] = useState<'po' | 'supplier' | 'daily'>('po')
 
   // Calendar tab state (Daily Planning Deliverables)
   const [calendarMonth, setCalendarMonth] = useState(() => {
@@ -1897,6 +1906,35 @@ function TruckingPageContent() {
       selectedGroupPlants,
     ],
   )
+
+  // By Supplier / Daily Incoming read every row of the filtered list (same /trucking endpoint, full SAP join).
+  const allRowsScopes: readonly string[] = tableMode === 'supplier' ? ['UNPLANNED', 'PLANNED', 'IN_PROGRESS'] : ['']
+  const buildAllRowsPageParams = (scope: string, pageNo: number) => {
+    const params = buildTruckingListSearchParams({
+      page: pageNo,
+      limit: TRUCKING_ALL_ROWS_PAGE_SIZE,
+      includeSummary: false,
+      skipSapJoin: false,
+      omitStatus: true,
+    })
+    // By Supplier reads the open stages only; Daily Incoming reads every stage (a supplier can have incoming and no open PO).
+    if (scope) params.set('status', scope)
+    if (tableMode === 'supplier') {
+      // Franco / Loco only: narrow the Incoterm filter to those two (or to what the toolbar already allows of them).
+      const cf = JSON.parse(params.get('columnFilters') || '{}') as Record<string, { type?: string; values?: string[] }>
+      const existing = cf.incoterm?.type === 'multi' ? (cf.incoterm.values ?? []) : []
+      const wanted = existing.length > 0 ? existing.filter((v) => (SUPPLIER_VIEW_INCOTERMS as readonly string[]).includes(String(v).toUpperCase())) : [...SUPPLIER_VIEW_INCOTERMS]
+      cf.incoterm = { type: 'multi', values: wanted.length > 0 ? wanted : ['__none__'] }
+      params.set('columnFilters', JSON.stringify(cf))
+    }
+    return params
+  }
+  const allRowsDepKey = (() => {
+    const p = buildAllRowsPageParams('', 1)
+    ;['page', 'sortKey', 'sortDir', 'sort'].forEach((k) => p.delete(k))
+    return `${tableMode}|${p.toString()}`
+  })()
+  const allRows = useTruckingAllRows(activeTab === 'list' && tableMode !== 'po', allRowsDepKey, allRowsScopes, buildAllRowsPageParams)
 
   const downloadFilteredActualsTemplate = useCallback(async () => {
     if (!isActualsTemplateDownloadEnabled(statusFilter)) {
@@ -3131,6 +3169,10 @@ function TruckingPageContent() {
     headerClassName?: string
   }
 
+  // Payment Status of the contracts on this page (one small request; the list queries are untouched).
+  const paymentStatusContractNumbers = useMemo(() => truckingOperations.flatMap((o) => rowContractNumbers(o)), [truckingOperations])
+  const paymentStatusByContract = useContractPaymentStatuses(paymentStatusContractNumbers)
+
   const compactColumns: CompactColumn[] = useMemo(() => [
     {
       id: 'late_indicator',
@@ -3221,6 +3263,15 @@ function TruckingPageContent() {
           {truckingStatusLabel(o.status)}
         </Badge>
       )
+    },
+    {
+      id: 'payment_status',
+      label: 'Payment Status',
+      formulaHelp:
+        'From the contract: Paid when SAP has a Payoff Date, Pending when there is only a Due Date Payment. A row with several contracts shows Paid when all are paid and Partial when some are.',
+      defaultVisible: true,
+      sortable: false,
+      render: (o) => <PaymentStatusBadge status={rowPaymentStatus(o, paymentStatusByContract)} />
     },
     {
       id: 'product',
@@ -3474,7 +3525,7 @@ function TruckingPageContent() {
       getSortValue: (o) => o.group_name || '',
       render: (o) => <span className="text-sm break-words">{formatOperationalTableTextDisplay(o.group_name)}</span>
     }
-  ], [qtyFieldsReady])
+  ], [qtyFieldsReady, paymentStatusByContract])
 
   const defaultVisibleColumnIds = useMemo(() => {
     return compactColumns
@@ -3827,6 +3878,18 @@ function TruckingPageContent() {
     })
   }
 
+  const truckingTableModeToggle = (
+    <ViewToggle
+      ariaLabel="Trucking table mode"
+      value={tableMode}
+      onChange={setTableMode}
+      options={[
+        { value: 'po', label: 'By PO' },
+        { value: 'supplier', label: 'By Supplier' },
+        { value: 'daily', label: 'Daily Incoming' },
+      ]}
+    />
+  )
   const truckingViewToggle = TRUCKING_DAILY_PLANNING_CALENDAR_UI_ENABLED ? (
     <ViewToggle
       ariaLabel="Trucking view"
@@ -4585,6 +4648,7 @@ function TruckingPageContent() {
             </p>
               </div>
               {truckingViewToggle}
+              {truckingTableModeToggle}
               <div className="flex flex-wrap items-center gap-1.5 ml-auto sm:flex-nowrap">
                 <SortStackSummary
                   stack={sortStack}
@@ -4778,7 +4842,11 @@ function TruckingPageContent() {
             </div>
           </CardHeader>
           <CardContent className="p-0">
-            {showCreateForm ? (
+            {tableMode === 'supplier' ? (
+              <TruckingBySupplierView rows={allRows.rows} loading={allRows.loading} error={allRows.error} truncated={allRows.truncated} />
+            ) : tableMode === 'daily' ? (
+              <TruckingDailyIncomingView rows={allRows.rows} loading={allRows.loading} error={allRows.error} truncated={allRows.truncated} />
+            ) : showCreateForm ? (
               <div className="text-center py-8 text-gray-500">
                 Create form is open. Close it to view the trucking list.
               </div>

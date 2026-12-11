@@ -13,6 +13,7 @@ export const COMPACT_TABLE_STACK_CLASS = 'klip-compact-table-stack'
 
 const SHIPMENT_COLUMN_LAYOUT: Readonly<Record<string, OperationalColumnLayout>> = {
   late_indicator: 'short',
+  payment_status: 'short',
   vessel_name: 'truncate',
   shipment_id: 'token',
   loading_port: 'truncate',
@@ -191,6 +192,7 @@ const SHIPPING_PERF_COLUMN_LAYOUT: Readonly<Record<string, OperationalColumnLayo
 }
 
 const TRUCKING_COLUMN_LAYOUT: Readonly<Record<string, OperationalColumnLayout>> = {
+  payment_status: 'short',
   late_indicator: 'short',
   contract_date: 'short',
   contract_ext_no: 'truncate',

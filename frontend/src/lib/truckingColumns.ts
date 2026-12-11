@@ -19,6 +19,7 @@ export const TRUCKING_DEFAULT_VISIBLE_COLUMN_IDS: readonly string[] = [
   'po_number',
   'supplier',
   'status',
+  'payment_status',
   'product',
   'incoterm',
   'contract_qty',
