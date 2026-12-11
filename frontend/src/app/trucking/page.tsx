@@ -24,7 +24,14 @@ import { useContractPaymentStatuses } from '@/lib/useContractPaymentStatuses'
 import { TruckingBySupplierView } from '@/components/trucking/TruckingBySupplierView'
 import { TruckingDailyIncomingView } from '@/components/trucking/TruckingDailyIncomingView'
 import { TRUCKING_ALL_ROWS_PAGE_SIZE, useTruckingAllRows } from '@/lib/useTruckingAllRows'
-import { SUPPLIER_VIEW_INCOTERMS } from '@/lib/truckingSupplierViews'
+import {
+  SUPPLIER_VIEW_INCOTERMS,
+  daysOfRange,
+  defaultDailyIncomingRange,
+  type DailyIncomingSummaryRow,
+  type TruckingViewRow,
+} from '@/lib/truckingSupplierViews'
+import { useTruckingSnapshotView } from '@/lib/useTruckingSnapshotView'
 import { previewMimeType } from '@/lib/documentView'
 import { DocumentPreviewDialog, type PreviewableDocument } from '@/components/shared/DocumentPreviewDialog'
 import { describeTruckingSummaryFreshness } from '@/lib/truckingSummaryFreshness'
@@ -1934,7 +1941,28 @@ function TruckingPageContent() {
     ;['page', 'sortKey', 'sortDir', 'sort'].forEach((k) => p.delete(k))
     return `${tableMode}|${p.toString()}`
   })()
-  const allRows = useTruckingAllRows(activeTab === 'list' && tableMode !== 'po', allRowsDepKey, allRowsScopes, buildAllRowsPageParams)
+  // The server answers both views from the stage snapshot when the filters allow it (a second or two); otherwise the page falls back to paging the live list.
+  const [dailyRange, setDailyRange] = useState(() => defaultDailyIncomingRange())
+  const snapshotViewParams = (() => {
+    const p = buildTruckingListSearchParams({ page: 1, limit: 20, includeSummary: false, omitStatus: true })
+    ;['page', 'limit', 'skipSapJoin', 'includeSummary', 'sortKey', 'sortDir', 'sort', 'status'].forEach((k) => p.delete(k))
+    return p
+  })()
+  const snapshotViewKey = snapshotViewParams.toString()
+  const listActive = activeTab === 'list'
+  const supplierSnapshot = useTruckingSnapshotView<TruckingViewRow>(
+    listActive && tableMode === 'supplier',
+    snapshotViewKey,
+    `/trucking/supplier-view?${snapshotViewKey}`,
+  )
+  const dailySnapshot = useTruckingSnapshotView<DailyIncomingSummaryRow>(
+    listActive && tableMode === 'daily',
+    `${snapshotViewKey}|${dailyRange.from}|${dailyRange.to}`,
+    `/trucking/daily-incoming-summary?${snapshotViewKey}${snapshotViewKey ? '&' : ''}from=${dailyRange.from}&to=${dailyRange.to}`,
+  )
+  const needLivePath =
+    (tableMode === 'supplier' && supplierSnapshot.unavailable) || (tableMode === 'daily' && dailySnapshot.unavailable)
+  const allRows = useTruckingAllRows(listActive && needLivePath, allRowsDepKey, allRowsScopes, buildAllRowsPageParams)
 
   const downloadFilteredActualsTemplate = useCallback(async () => {
     if (!isActualsTemplateDownloadEnabled(statusFilter)) {
@@ -3881,6 +3909,7 @@ function TruckingPageContent() {
   const truckingTableModeToggle = (
     <ViewToggle
       ariaLabel="Trucking table mode"
+      compact
       value={tableMode}
       onChange={setTableMode}
       options={[
@@ -4648,7 +4677,6 @@ function TruckingPageContent() {
             </p>
               </div>
               {truckingViewToggle}
-              {truckingTableModeToggle}
               <div className="flex flex-wrap items-center gap-1.5 ml-auto sm:flex-nowrap">
                 <SortStackSummary
                   stack={sortStack}
@@ -4838,14 +4866,29 @@ function TruckingPageContent() {
                     </div>
                   )}
                 </div>
+                {truckingTableModeToggle}
               </div>
             </div>
           </CardHeader>
           <CardContent className="p-0">
             {tableMode === 'supplier' ? (
-              <TruckingBySupplierView rows={allRows.rows} loading={allRows.loading} error={allRows.error} truncated={allRows.truncated} />
+              <TruckingBySupplierView
+                rows={supplierSnapshot.rows ?? allRows.rows}
+                loading={supplierSnapshot.loading || (supplierSnapshot.unavailable && allRows.loading)}
+                error={supplierSnapshot.unavailable ? allRows.error : null}
+                truncated={supplierSnapshot.unavailable && allRows.truncated}
+              />
             ) : tableMode === 'daily' ? (
-              <TruckingDailyIncomingView rows={allRows.rows} loading={allRows.loading} error={allRows.error} truncated={allRows.truncated} />
+              <TruckingDailyIncomingView
+                range={dailyRange}
+                onRangeChange={setDailyRange}
+                summary={dailySnapshot.rows}
+                summaryLoading={dailySnapshot.loading}
+                rows={allRows.rows}
+                loading={dailySnapshot.unavailable && allRows.loading}
+                error={dailySnapshot.unavailable ? allRows.error : null}
+                truncated={dailySnapshot.unavailable && allRows.truncated}
+              />
             ) : showCreateForm ? (
               <div className="text-center py-8 text-gray-500">
                 Create form is open. Close it to view the trucking list.

@@ -1231,6 +1231,36 @@ export type TruckingSnapshotPageSortField = 'supplier' | 'created_at' | 'contrac
  * second clause: the live order repeats `created_at DESC` after it, which is redundant on the
  * same column, so `created_at <dir> NULLS LAST, operation_id` is the identical ordering.
  */
+/**
+ * WHERE clause over `trucking_list_stage_snapshot` for the toolbar scope (dates, Region/Plant, Product, Incoterm, plus a Supplier pick), for readers that
+ * aggregate the snapshot themselves (the Trucking By Supplier and Daily Incoming views). Returns null when the snapshot cannot answer this scope -
+ * not usable yet, or a Region/Plant pick before `region_site` is populated - so the caller can say so instead of showing a wrong page.
+ * Like the table paging it serves a stale snapshot and refreshes behind.
+ */
+export async function resolveTruckingSnapshotWhere(
+  scope: PipelineDailySummaryScope,
+  supplier?: { values: string[]; includeBlank: boolean },
+): Promise<{ whereSql: string; params: unknown[] } | null> {
+  if (!(await isPipelineDailySummaryUsable('trucking'))) return null;
+  if (!(await truckingStageSnapshotCanScope(scope))) return null;
+  if (!(await isPipelineDailySummaryFresh('trucking'))) schedulePipelineDailySummaryRefreshIfNeeded();
+  const { sql, params } = buildDailySummaryWhere(scope, { regionSiteColumn: 'region_site' });
+  const parts: string[] = [];
+  const out = [...params];
+  if (supplier && (supplier.values.length > 0 || supplier.includeBlank)) {
+    const clauses: string[] = [];
+    if (supplier.values.length > 0) {
+      out.push(supplier.values);
+      clauses.push(`supplier = ANY($${out.length}::text[])`);
+    }
+    if (supplier.includeBlank) clauses.push('supplier IS NULL');
+    parts.push(clauses.length > 1 ? `(${clauses.join(' OR ')})` : clauses[0]);
+  }
+  const extra = parts.join(' AND ');
+  const whereSql = sql ? (extra ? `${sql} AND ${extra}` : sql) : extra ? `WHERE ${extra}` : '';
+  return { whereSql, params: out };
+}
+
 export async function loadTruckingStagePageFromSnapshot(
   scope: PipelineDailySummaryScope,
   stage: string | null,

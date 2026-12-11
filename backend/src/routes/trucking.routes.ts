@@ -35,6 +35,7 @@ import {
   getTruckingActivityLog,
 } from '../controllers/trucking.controller';
 import { getTruckingDailyIncomingMap } from '../controllers/truckingDailyIncoming.controller';
+import { getTruckingDailyIncomingSummary, getTruckingSupplierView } from '../controllers/truckingSupplierViews.controller';
 
 const router = express.Router();
 
@@ -62,6 +63,8 @@ router.get('/', getTruckingOperations);
 
 // Daily Incoming view: WB qty received per operation and day (before the '/:id' routes).
 router.post('/daily-incoming', getTruckingDailyIncomingMap);
+router.get('/supplier-view', getTruckingSupplierView);
+router.get('/daily-incoming-summary', getTruckingDailyIncomingSummary);
 
 // Contract suggestions (LAND + Open) for create form
 router.get('/contracts/suggestions', getLandOpenContractSuggestions);

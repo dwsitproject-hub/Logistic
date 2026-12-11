@@ -262,3 +262,32 @@ export function dayHeader(iso: string): { dm: string; weekday: string; weekend: 
   const wd = new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1)).getUTCDay()
   return { dm: `${d}/${m}`, weekday: DAY_ABBR[wd] ?? '', weekend: wd === 0 || wd === 6 }
 }
+
+// -- the server-side summary (snapshot) form of Daily Incoming -------------------------------------------------------------
+
+export type DailyIncomingSummaryRow = {
+  supplier: string | null
+  group: string | null
+  osKg: number
+  mtdKg: number
+  ytdKg: number
+  dailyKg: Record<string, number>
+}
+
+/** The rows /trucking/daily-incoming-summary returns (kg, per supplier + group) as table rows in MT, ranked by YTD like buildDailyIncomingRows. */
+export function dailyIncomingRowsFromSummary(summary: readonly DailyIncomingSummaryRow[], days: readonly string[]): DailyIncomingRow[] {
+  return summary
+    .map((s) => {
+      const supplier = text(s.supplier)
+      const group = text(s.group)
+      const dailyMt: Record<string, number> = {}
+      let rangeMt = 0
+      for (const d of days) {
+        const v = toMt(s.dailyKg[d] ?? 0)
+        dailyMt[d] = v
+        rangeMt += v
+      }
+      return { key: `${supplier}|${group}`, supplier, group, mtdMt: toMt(s.mtdKg), ytdMt: toMt(s.ytdKg), rangeMt, osMt: toMt(s.osKg), dailyMt }
+    })
+    .sort((a, b) => b.ytdMt - a.ytdMt || cmp(a.supplier, b.supplier))
+}

@@ -7,10 +7,11 @@ import {
   DAILY_INCOMING_MAX_DAYS,
   buildDailyIncomingRows,
   clampDailyIncomingRange,
+  dailyIncomingRowsFromSummary,
   dayHeader,
   daysOfRange,
-  defaultDailyIncomingRange,
   totalDailyIncoming,
+  type DailyIncomingSummaryRow,
   type OperationIncomingKg,
   type TruckingViewRow,
 } from '@/lib/truckingSupplierViews'
@@ -19,17 +20,25 @@ const mt = (v: number) => Math.round(v).toLocaleString('en-US')
 
 /** Trucking > Daily Incoming: MT received at the mill per supplier and day (WB Receive), for a range of at most 14 days (default: the last 14). */
 export function TruckingDailyIncomingView({
+  range,
+  onRangeChange,
+  summary,
+  summaryLoading,
   rows,
   loading,
   error,
   truncated,
 }: {
+  range: { from: string; to: string }
+  onRangeChange: (range: { from: string; to: string }) => void
+  /** Per supplier + group, from the server's snapshot read; null when the server could not answer (then `rows` are used). */
+  summary: DailyIncomingSummaryRow[] | null
+  summaryLoading: boolean
   rows: TruckingViewRow[]
   loading: boolean
   error: string | null
   truncated: boolean
 }) {
-  const [range, setRange] = useState(() => defaultDailyIncomingRange())
   const days = useMemo(() => daysOfRange(range), [range])
   const [incoming, setIncoming] = useState<Record<string, OperationIncomingKg>>({})
   const [incomingLoading, setIncomingLoading] = useState(false)
@@ -38,6 +47,8 @@ export function TruckingDailyIncomingView({
   const operationIds = useMemo(() => rows.map((r) => String(r.id ?? '')).filter(Boolean), [rows])
 
   useEffect(() => {
+    // Only the fallback path (the live list) needs the per-operation incoming.
+    if (summary) return
     if (operationIds.length === 0) {
       setIncoming({})
       return
@@ -59,11 +70,14 @@ export function TruckingDailyIncomingView({
     return () => {
       cancelled = true
     }
-  }, [operationIds, range.from, range.to])
+  }, [summary, operationIds, range.from, range.to])
 
-  const table = useMemo(() => buildDailyIncomingRows(rows, incoming, days), [rows, incoming, days])
+  const table = useMemo(
+    () => (summary ? dailyIncomingRowsFromSummary(summary, days) : buildDailyIncomingRows(rows, incoming, days)),
+    [summary, rows, incoming, days],
+  )
   const total = useMemo(() => totalDailyIncoming(table, days), [table, days])
-  const busy = loading || incomingLoading
+  const busy = loading || incomingLoading || summaryLoading
 
   return (
     <div className="min-h-[480px]">
@@ -75,7 +89,7 @@ export function TruckingDailyIncomingView({
               type="date"
               className="rounded border border-gray-300 px-1.5 py-1 text-xs"
               value={range.from}
-              onChange={(e) => e.target.value && setRange((r) => clampDailyIncomingRange({ ...r, from: e.target.value }, 'from'))}
+              onChange={(e) => e.target.value && onRangeChange(clampDailyIncomingRange({ ...range, from: e.target.value }, 'from'))}
             />
           </label>
           <label className="flex items-center gap-1">
@@ -84,7 +98,7 @@ export function TruckingDailyIncomingView({
               type="date"
               className="rounded border border-gray-300 px-1.5 py-1 text-xs"
               value={range.to}
-              onChange={(e) => e.target.value && setRange((r) => clampDailyIncomingRange({ ...r, to: e.target.value }, 'to'))}
+              onChange={(e) => e.target.value && onRangeChange(clampDailyIncomingRange({ ...range, to: e.target.value }, 'to'))}
             />
           </label>
           <span className="text-gray-400">Up to {DAILY_INCOMING_MAX_DAYS} days · MT received (WB Receive) · MTD / YTD up to the last day</span>
