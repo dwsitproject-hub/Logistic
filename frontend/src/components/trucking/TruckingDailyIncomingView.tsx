@@ -108,9 +108,9 @@ export function TruckingDailyIncomingView({
       {error || incomingError ? <div className="px-4 py-6 text-sm text-red-600">{error ?? incomingError}</div> : null}
       {truncated ? <div className="px-4 py-2 text-xs text-amber-700">Showing the first 20,000 rows only; narrow the filters.</div> : null}
       <div className="max-h-[70vh] overflow-auto">
-        <table className="w-full border-collapse text-xs">
-          <thead className="sticky top-0 z-10 bg-sky-50 shadow-[0_1px_0_0_#e5e7eb]">
-            <tr className="text-gray-600">
+        <table className="w-full border-collapse text-sm">
+          <thead className="sticky top-0 z-10 bg-gray-50 shadow-[0_1px_0_0_#e5e7eb]">
+            <tr className="text-xs text-gray-500">
               <th className="px-2 py-2 text-left font-medium">Supplier</th>
               <th className="px-2 py-2 text-left font-medium">Group</th>
               <th className="px-2 py-2 text-left font-medium">Transport Mode</th>

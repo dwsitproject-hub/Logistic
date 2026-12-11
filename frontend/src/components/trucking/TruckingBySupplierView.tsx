@@ -108,9 +108,9 @@ export function TruckingBySupplierView({
       {error ? <div className="px-4 py-6 text-sm text-red-600">{error}</div> : null}
       {truncated ? <div className="px-4 py-2 text-xs text-amber-700">Showing the first 20,000 rows only; narrow the filters.</div> : null}
       <div className="max-h-[70vh] overflow-auto">
-        <table className="w-full min-w-[1200px] border-collapse text-xs">
-          <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_0_#e5e7eb]">
-            <tr className="text-left text-gray-600">
+        <table className="w-full min-w-[1200px] border-collapse text-sm">
+          <thead className="sticky top-0 z-10 bg-gray-50 shadow-[0_1px_0_0_#e5e7eb]">
+            <tr className="text-left text-xs text-gray-500">
               <th className="px-2 py-2 font-medium">Incoterm / Group / Supplier</th>
               <th className="px-2 py-2 font-medium">Contract Ext No</th>
               <th className="px-2 py-2 font-medium">PO</th>
