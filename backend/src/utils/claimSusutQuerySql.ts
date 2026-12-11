@@ -267,7 +267,18 @@ enriched AS (
       )), ''),
       '${CLAIM_SUSUT_BLANK}'
     ) AS incoterm,
-    COALESCE(NULLIF(TRIM(r.group_of_transport), ''), '${CLAIM_SUSUT_BLANK}') AS group_of_transport_norm,
+    -- Group of Transport follows the PO's incoterm from the SAP logistics (ZMM) data: CIF / FOB ship by Vessel, FRC / LCO by Truck. The claim file's own
+    -- value is only the fallback (flat OS claim exports carry none), and a PO with neither stays Blank - no guess.
+    COALESCE(
+      CASE UPPER(TRIM(COALESCE(sap_po.sap_incoterm, sap_po_as_ext.sap_incoterm, sap_ext.sap_incoterm, '')))
+        WHEN 'CIF' THEN 'Vessel'
+        WHEN 'FOB' THEN 'Vessel'
+        WHEN 'FRC' THEN 'Truck'
+        WHEN 'LCO' THEN 'Truck'
+      END,
+      NULLIF(TRIM(r.group_of_transport), ''),
+      '${CLAIM_SUSUT_BLANK}'
+    ) AS group_of_transport_norm,
     -- Vendor Group only when the claim PO matches contracts.po_number. Contract-ext fallback
     -- is not used: values such as TBA match many contracts and many groups.
     NULLIF(TRIM(sap_po.sap_group_name), '') AS group_vendor
