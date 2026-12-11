@@ -68,6 +68,22 @@ export const CLAIM_MUTU_AGING_SQL = `
   COALESCE(SUM(CASE WHEN os_days > 90 THEN amount END), 0)::float8 AS a_gt_90,
   COALESCE(SUM(amount), 0)::float8 AS grand_total`;
 
+/**
+ * Group of Transport, from the PO's incoterm in the SAP logistics (ZMM) data: CIF / FOB ship by Vessel, FRC / LCO by Truck. A PO that is not on a contract,
+ * or whose incoterm is anything else, stays Blank - no guess. The lookup spells the PO the way idx_contracts_po_number_key does, so it uses that index.
+ * Shortage Claim derives it the same way.
+ */
+export const CLAIM_MUTU_TRANSPORT_SQL = `COALESCE(
+    (SELECT CASE UPPER(TRIM(COALESCE(c.incoterm, '')))
+              WHEN 'CIF' THEN 'Vessel' WHEN 'FOB' THEN 'Vessel'
+              WHEN 'FRC' THEN 'Truck' WHEN 'LCO' THEN 'Truck'
+            END
+       FROM contracts c
+      WHERE NULLIF(TRIM(c.po_number::text), '') = NULLIF(TRIM(r.po_number), '')
+      ORDER BY c.updated_at DESC NULLS LAST, c.created_at DESC NULLS LAST
+      LIMIT 1),
+    '${CLAIM_MUTU_BLANK}')`;
+
 type Side = 'os' | 'real';
 
 /**
@@ -158,6 +174,7 @@ ${name} AS (
          ${blankOr(commodity)} AS commodity_norm,
          ${blankOr('r.unit')} AS unit_norm,
          ${blankOr('r.dest')} AS dest_norm,
+         ${CLAIM_MUTU_TRANSPORT_SQL} AS transport_norm,
          COALESCE(${qty}, 0)::numeric AS qty,
          COALESCE(r.amount_after_tax_idr, 0)::numeric AS amount
   FROM ${name}_all r
@@ -172,6 +189,7 @@ ${name} AS (
          ${blankOr(commodity)} AS commodity_norm,
          ${blankOr('r.unit')} AS unit_norm,
          ${blankOr('r.dest')} AS dest_norm,
+         ${CLAIM_MUTU_TRANSPORT_SQL} AS transport_norm,
          COALESCE(${qty}, 0)::numeric AS qty,
          COALESCE(r.amount_after_tax_idr, 0)::numeric AS amount
   FROM ${table} r
