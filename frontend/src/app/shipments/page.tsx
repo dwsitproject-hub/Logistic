@@ -10,6 +10,9 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Search, Filter, X, Ship, Package, Save, Loader2, Download, Upload, Check, Edit2, Plus, Pencil, FileText, ChevronDown, ChevronUp, ChevronRight, Minus, SlidersHorizontal, ArrowLeft, ArrowRight, GripVertical, Anchor, Undo2, Ban, MapPin, FileDown, Columns3 } from 'lucide-react'
 import api from '@/lib/api'
+import { PaymentStatusBadge } from '@/components/shared/PaymentStatusBadge'
+import { rowContractNumbers, rowPaymentStatus } from '@/lib/contractPaymentStatus'
+import { useContractPaymentStatuses } from '@/lib/useContractPaymentStatuses'
 import { buildCacheKey, cachedGet, invalidateLogisticsListCaches, invalidateMissingEtaAlertCache } from '@/lib/clientDataCache'
 import { Checkbox } from '@/components/ui/checkbox'
 import { FieldHelp } from '@/components/FieldHelp'
@@ -4316,6 +4319,10 @@ function ShipmentsPageContent() {
     headerClassName?: string
   }
 
+  // Payment Status of the contracts on this page (one small request; the list queries are untouched).
+  const paymentStatusContractNumbers = useMemo(() => shipments.flatMap((s) => rowContractNumbers(s)), [shipments])
+  const paymentStatusByContract = useContractPaymentStatuses(paymentStatusContractNumbers)
+
   const compactColumns: CompactColumn[] = useMemo(() => [
     {
       id: SHIPMENT_MANUAL_SELECT_COLUMN_ID,
@@ -4616,6 +4623,15 @@ function ShipmentsPageContent() {
           </Badge>
         )
       }
+    },
+    {
+      id: 'payment_status',
+      label: 'Payment Status',
+      formulaHelp:
+        'From the contract: Paid when SAP has a Payoff Date, Pending when there is only a Due Date Payment. A row with several contracts shows Paid when all are paid and Partial when some are.',
+      defaultVisible: true,
+      sortable: false,
+      render: (s) => <PaymentStatusBadge status={rowPaymentStatus(s, paymentStatusByContract)} />
     },
     {
       id: 'product',
@@ -5186,7 +5202,7 @@ function ShipmentsPageContent() {
       getSortValue: (s) => s.ata_vessel_start_discharging || '',
       render: (s) => <span className="text-sm">{formatShortDate(s.ata_vessel_start_discharging || '')}</span>,
     },
-  ], [qtyFieldsReady, contractNumberToPrePlannedGroup, contractNumberToAcceptedPrePlannedGroup, acceptingPrePlannedGroupId, revertingPrePlannedGroupId, handleAcceptPrePlannedGroup, handleDismissPrePlannedGroup, handleRevertPrePlannedGroup, statusFilter, selectedManualGroupContractIds, toggleManualGroupRowSelection])
+  ], [qtyFieldsReady, contractNumberToPrePlannedGroup, contractNumberToAcceptedPrePlannedGroup, acceptingPrePlannedGroupId, revertingPrePlannedGroupId, handleAcceptPrePlannedGroup, handleDismissPrePlannedGroup, handleRevertPrePlannedGroup, statusFilter, selectedManualGroupContractIds, toggleManualGroupRowSelection, paymentStatusByContract])
 
   const shipmentColumnStageOptions = useMemo(
     () => ({ pendingAtcDueWithin7d: etcNoAtcDueWithin7dFilter }),
@@ -5404,6 +5420,7 @@ function ShipmentsPageContent() {
 
   /** Server-side sort — preserve API row order (STO priority + ORDER BY in SQL). */
   const sortedShipments = useMemo(() => shipments, [shipments])
+
 
   const paginatedShipments = sortedShipments
 

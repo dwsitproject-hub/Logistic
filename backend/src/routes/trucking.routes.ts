@@ -34,6 +34,7 @@ import {
   bulkUpdateCargoReadiness,
   getTruckingActivityLog,
 } from '../controllers/trucking.controller';
+import { getTruckingDailyIncomingMap } from '../controllers/truckingDailyIncoming.controller';
 
 const router = express.Router();
 
@@ -58,6 +59,9 @@ const planningUpload = multer({
 
 // Get all trucking operations
 router.get('/', getTruckingOperations);
+
+// Daily Incoming view: WB qty received per operation and day (before the '/:id' routes).
+router.post('/daily-incoming', getTruckingDailyIncomingMap);
 
 // Contract suggestions (LAND + Open) for create form
 router.get('/contracts/suggestions', getLandOpenContractSuggestions);
