@@ -15,6 +15,17 @@ describe('missingEtaAlertSql', () => {
     expect(sql).toContain("LIKE 'SEA%'");
     expect(sql).toContain("LIKE 'MIX%'");
     expect(sql).not.toContain('vessel_loading_ports');
+    // Contract Date YTD, so every row of the email can be found on the Contracts page's default view.
+    expect(sql).toContain("c.contract_date >= DATE_TRUNC('year', CURRENT_DATE)");
+  });
+
+  it('judges the ETA only on shipments / trucking still running (Completed and Cancelled are taken out)', () => {
+    const sql = buildContractsMissingEtaNearCargoReadinessSql();
+    expect(sql).toContain("COALESCE(s.status, '') NOT IN ('COMPLETED', 'CANCELLED')");
+    expect(sql).toContain("COALESCE(t.status, '') NOT IN ('COMPLETED', 'CANCELLED')");
+    // a contract with no operation at all stays in (not planned yet)
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM shipments s0 WHERE s0.contract_id = c.id)');
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM trucking_operations t0 WHERE t0.contract_id = c.id)');
   });
 
   it('buildMissingEtaAlertUnitsSql uses the header bell cargo readiness window', () => {
