@@ -113,7 +113,6 @@ export function TruckingDailyIncomingView({
             <tr className="text-xs text-gray-500">
               <th className="px-2 py-2 text-left font-medium">Supplier</th>
               <th className="px-2 py-2 text-left font-medium">Group</th>
-              <th className="px-2 py-2 text-left font-medium">Transport Mode</th>
               <th className="px-2 py-2 text-right font-medium">MTD</th>
               <th className="px-2 py-2 text-right font-medium">YTD</th>
               <th className="px-2 py-2 text-right font-semibold">Σ {days.length} Days</th>
@@ -132,7 +131,7 @@ export function TruckingDailyIncomingView({
           <tbody>
             {table.length === 0 && !busy ? (
               <tr>
-                <td colSpan={7 + days.length} className="px-4 py-10 text-center text-gray-500">
+                <td colSpan={6 + days.length} className="px-4 py-10 text-center text-gray-500">
                   No trucking rows for these filters.
                 </td>
               </tr>
@@ -141,9 +140,6 @@ export function TruckingDailyIncomingView({
               <tr key={r.key} className="border-b border-gray-100">
                 <td className="px-2 py-1.5">{r.supplier}</td>
                 <td className="px-2 py-1.5">{r.group}</td>
-                <td className="px-2 py-1.5">
-                  <span className="rounded-full bg-sky-50 px-2 py-0.5 text-sky-700">Truck</span>
-                </td>
                 <td className="px-2 py-1.5 text-right tabular-nums">{mt(r.mtdMt)}</td>
                 <td className="px-2 py-1.5 text-right tabular-nums">{mt(r.ytdMt)}</td>
                 <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{mt(r.rangeMt)}</td>
@@ -159,7 +155,7 @@ export function TruckingDailyIncomingView({
           {table.length > 0 ? (
             <tfoot>
               <tr className="border-t-2 border-gray-200 bg-gray-50 font-semibold">
-                <td className="px-2 py-1.5" colSpan={3}>
+                <td className="px-2 py-1.5" colSpan={2}>
                   TOTAL
                 </td>
                 <td className="px-2 py-1.5 text-right tabular-nums">{mt(total.mtdMt)}</td>
