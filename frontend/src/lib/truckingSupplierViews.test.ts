@@ -90,3 +90,21 @@ describe('date range', () => {
     expect(clampDailyIncomingRange({ from: '2026-12-12', to: '2026-12-11' }, 'from')).toEqual({ from: '2026-12-12', to: '2026-12-12' })
   })
 })
+
+import { dailyIncomingRowsFromSummary } from './truckingSupplierViews'
+
+describe('dailyIncomingRowsFromSummary', () => {
+  it('turns the server summary (kg) into MT rows, only counting the days shown, ranked by YTD', () => {
+    const days = ['2026-12-09', '2026-12-08']
+    const out = dailyIncomingRowsFromSummary(
+      [
+        { supplier: 'S2', group: null, osKg: 0, mtdKg: 0, ytdKg: 1000, dailyKg: {} },
+        { supplier: 'S1', group: 'G', osKg: 500000, mtdKg: 17000, ytdKg: 94000, dailyKg: { '2026-12-09': 12000, '2026-12-08': 5000, '2026-12-01': 9999 } },
+      ],
+      days,
+    )
+    expect(out.map((r) => r.supplier)).toEqual(['S1', 'S2'])
+    expect(out[0]).toMatchObject({ mtdMt: 17, ytdMt: 94, rangeMt: 17, osMt: 500, group: 'G' })
+    expect(out[1].group).toBe('Blank')
+  })
+})
