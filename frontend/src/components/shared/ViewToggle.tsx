@@ -17,15 +17,18 @@ export function ViewToggle<T extends string>({
   onChange,
   ariaLabel,
   disabled = false,
+  compact = false,
 }: {
   options: readonly ViewToggleOption<T>[]
   value: T
   onChange: (value: T) => void
   ariaLabel: string
   disabled?: boolean
+  /** Same height as the toolbar's icon buttons (h-9). */
+  compact?: boolean
 }) {
   return (
-    <div role="group" aria-label={ariaLabel} className="inline-flex shrink-0 overflow-hidden rounded-lg border border-gray-200 text-xs">
+    <div role="group" aria-label={ariaLabel} className={cn('inline-flex shrink-0 overflow-hidden rounded-lg border border-gray-200 text-xs', compact && 'h-9')}>
       {options.map((option) => {
         const active = option.value === value
         return (
@@ -38,7 +41,8 @@ export function ViewToggle<T extends string>({
               if (!active) onChange(option.value)
             }}
             className={cn(
-              'whitespace-nowrap px-3 py-2 transition-colors disabled:pointer-events-none disabled:opacity-60',
+              'whitespace-nowrap px-3 transition-colors disabled:pointer-events-none disabled:opacity-60',
+              compact ? 'h-full py-0' : 'py-2',
               active ? 'bg-gray-100 font-medium text-gray-900' : 'text-gray-600 hover:bg-gray-50',
             )}
           >

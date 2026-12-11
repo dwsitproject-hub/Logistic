@@ -3881,6 +3881,7 @@ function TruckingPageContent() {
   const truckingTableModeToggle = (
     <ViewToggle
       ariaLabel="Trucking table mode"
+      compact
       value={tableMode}
       onChange={setTableMode}
       options={[
@@ -4648,7 +4649,6 @@ function TruckingPageContent() {
             </p>
               </div>
               {truckingViewToggle}
-              {truckingTableModeToggle}
               <div className="flex flex-wrap items-center gap-1.5 ml-auto sm:flex-nowrap">
                 <SortStackSummary
                   stack={sortStack}
@@ -4838,6 +4838,7 @@ function TruckingPageContent() {
                     </div>
                   )}
                 </div>
+                {truckingTableModeToggle}
               </div>
             </div>
           </CardHeader>
