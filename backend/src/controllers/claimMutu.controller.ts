@@ -388,7 +388,7 @@ export const getClaimMutuDashboard = async (req: AuthRequest, res: Response) => 
          SELECT
            NULLIF(TRIM(sap.sap_group_name), '') AS group_vendor,
            COALESCE(NULLIF(TRIM(o.vendor_name), ''), '(Blank)') AS vendor,
-           '(Blank)' AS group_of_transport,
+           o.transport_norm AS group_of_transport,
            o.commodity_norm AS product,
            COALESCE(SUM(o.qty), 0)::float8 AS qty_claim,
            COALESCE(SUM(o.amount), 0)::float8 AS amount_after_tax_idr
@@ -501,7 +501,7 @@ export const getClaimMutuTrend = async (req: AuthRequest, res: Response) => {
 // Sort keys are the view columns themselves (the UNION's output names); the whitelist is what
 // keeps sortKey out of the SQL.
 const ROW_SORT_COLUMNS = [
-  'os_days', 'cr_date', 'vendor_name', 'claim_group', 'commodity', 'unit', 'dest', 'qty_claim_kg',
+  'os_days', 'cr_date', 'vendor_name', 'claim_group', 'group_of_transport', 'commodity', 'unit', 'dest', 'qty_claim_kg',
   'amount_after_tax_idr', 'metode_payment', 'claim_status', 'cm_no', 'cm_date', 'kebun',
   'crno', 'po_number', 'is_b2b', 'vendor_code', 'vendor_type', 'group_of_vendor', 'cargo_source',
   'keterangan', 'type_of_comp', 'traders', 'created_by', 'sta', 'contract_ext_no', 'comm',
@@ -546,7 +546,7 @@ export const listClaimMutuRows = async (req: AuthRequest, res: Response) => {
         WITH ${os.sql}
         SELECT id, is_b2b, COALESCE(NULLIF(TRIM(b2b_status), ''), 'UNMATCHED') AS b2b_status, 'Not Claimed'::text AS claim_status,
                vendor_code, vendor_name, group_of_vendor, vendor_type, cargo_source, keterangan,
-               metode_payment, claim_group, type_of_comp, traders, created_by, sta, crno, cr_date::text AS cr_date,
+               metode_payment, claim_group, transport_norm AS group_of_transport, type_of_comp, traders, created_by, sta, crno, cr_date::text AS cr_date,
                NULL::text AS cm_no, NULL::text AS cm_date, NULL::text AS kebun, os_days,
                dest, unit_norm AS unit, po_number, contract_ext_no, comm, commodity_norm AS commodity,
                material_description, company_code,
@@ -562,7 +562,7 @@ export const listClaimMutuRows = async (req: AuthRequest, res: Response) => {
         WITH ${real.sql}
         SELECT id, is_b2b, COALESCE(NULLIF(TRIM(b2b_status), ''), 'UNMATCHED') AS b2b_status, 'Claimed'::text AS claim_status,
                vendor_code, vendor_name, group_key AS group_of_vendor, vendor_type, cargo_source, NULL::text AS keterangan,
-               NULL::text AS metode_payment, NULL::text AS claim_group, NULL::text AS type_of_comp, traders,
+               NULL::text AS metode_payment, NULL::text AS claim_group, transport_norm AS group_of_transport, NULL::text AS type_of_comp, traders,
                NULL::text AS created_by, status_claim AS sta, cr_no AS crno, claim_date::text AS cr_date,
                cm_no, cm_date::text AS cm_date, kebun, NULL::int AS os_days,
                dest, unit_norm AS unit, po_number, contract_ext_no, comm, commodity_norm AS commodity,
