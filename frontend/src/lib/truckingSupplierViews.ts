@@ -255,7 +255,7 @@ export function daysOfRange(range: { from: string; to: string }): string[] {
   return out
 }
 
-const DAY_ABBR = ['MIN', 'SEN', 'SEL', 'RAB', 'KAM', 'JUM', 'SAB']
+const DAY_ABBR = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
 
 export function dayHeader(iso: string): { dm: string; weekday: string; weekend: boolean } {
   const [y, m, d] = iso.split('-').map(Number)

@@ -24,11 +24,11 @@ export function ViewToggle<T extends string>({
   onChange: (value: T) => void
   ariaLabel: string
   disabled?: boolean
-  /** Same height as the toolbar's icon buttons (h-9). */
+  /** Flatter than the toolbar's icon buttons (h-8, one step below their h-9). */
   compact?: boolean
 }) {
   return (
-    <div role="group" aria-label={ariaLabel} className={cn('inline-flex shrink-0 overflow-hidden rounded-lg border border-gray-200 text-xs', compact && 'h-9')}>
+    <div role="group" aria-label={ariaLabel} className={cn('inline-flex shrink-0 overflow-hidden rounded-lg border border-gray-200 text-xs', compact && 'h-8')}>
       {options.map((option) => {
         const active = option.value === value
         return (

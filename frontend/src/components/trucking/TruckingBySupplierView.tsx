@@ -23,7 +23,7 @@ const LEVEL_STYLE: Record<SupplierTreeNode['level'], string> = {
 }
 const INDENT: Record<SupplierTreeNode['level'], string> = { incoterm: 'pl-2', group: 'pl-6', supplier: 'pl-10', po: 'pl-14' }
 
-/** Trucking > By Supplier: Franco / Loco POs that are still open, as Incoterm > Group > Supplier > PO with Qty Kontrak and Sisa OS subtotals (kg). */
+/** Trucking > By Supplier: Franco / Loco POs that are still open, as Incoterm > Group > Supplier > PO with Contract Qty and Outstanding Qty subtotals (kg). */
 export function TruckingBySupplierView({
   rows,
   loading,
@@ -108,20 +108,20 @@ export function TruckingBySupplierView({
       {error ? <div className="px-4 py-6 text-sm text-red-600">{error}</div> : null}
       {truncated ? <div className="px-4 py-2 text-xs text-amber-700">Showing the first 20,000 rows only; narrow the filters.</div> : null}
       <div className="max-h-[70vh] overflow-auto">
-        <table className="w-full min-w-[1200px] border-collapse text-xs">
-          <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_0_#e5e7eb]">
-            <tr className="text-left text-gray-600">
+        <table className="w-full min-w-[1200px] border-collapse text-sm">
+          <thead className="sticky top-0 z-10 bg-gray-50 shadow-[0_1px_0_0_#e5e7eb]">
+            <tr className="text-left text-xs text-gray-500">
               <th className="px-2 py-2 font-medium">Incoterm / Group / Supplier</th>
-              <th className="px-2 py-2 font-medium">No. Kontrak</th>
-              <th className="px-2 py-2 font-medium">No. PO</th>
-              <th className="px-2 py-2 font-medium">Transportir</th>
-              <th className="px-2 py-2 font-medium">Due Date Delivery</th>
-              <th className="px-2 py-2 font-medium">Tgl Kontrak</th>
+              <th className="px-2 py-2 font-medium">Contract Ext No</th>
+              <th className="px-2 py-2 font-medium">PO</th>
+              <th className="px-2 py-2 font-medium">Trucking Owner</th>
+              <th className="px-2 py-2 font-medium">Due Date Delivery End</th>
+              <th className="px-2 py-2 font-medium">Contract Date</th>
               <th className="px-2 py-2 font-medium">Cargo Readiness</th>
-              <th className="px-2 py-2 font-medium">Last Bongkar</th>
+              <th className="px-2 py-2 font-medium">Last Receive Date</th>
               <th className="px-2 py-2 font-medium">Due Date Payment</th>
-              <th className="px-2 py-2 text-right font-medium">Qty Kontrak (kg)</th>
-              <th className="px-2 py-2 text-right font-medium">Sisa OS (kg)</th>
+              <th className="px-2 py-2 text-right font-medium">Contract Qty (Kg)</th>
+              <th className="px-2 py-2 text-right font-medium">Outstanding Qty (Kg)</th>
             </tr>
           </thead>
           <tbody>
